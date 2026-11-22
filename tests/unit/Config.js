@@ -8,6 +8,7 @@ const {
     locationConstraintAssert,
     parseSupportedLifecycleRules,
     parseIntegrityChecks,
+    parseConditionalWrites,
     ConfigObject,
 } = require('../../lib/Config');
 
@@ -934,6 +935,43 @@ describe('Config', () => {
         it('should throw error for invalid string objectKeyByteLimit override', () => {
             setEnv('OVERRIDE_OBJECT_KEY_BYTE_LIMIT', 'invalid');
             assert.throws(() => new ConfigObject());
+        });
+    });
+
+    describe('parse conditional writes', () => {
+        beforeEach(() => {
+            deleteEnv('S3_CONDITIONAL_WRITES_ENABLED');
+        });
+
+        it('conditionalWrites should default to enabled', () => {
+            assert.deepStrictEqual(parseConditionalWrites(null), { enabled: true });
+            assert.deepStrictEqual(parseConditionalWrites({}), { enabled: true });
+            assert.deepStrictEqual(parseConditionalWrites({ conditionalWrites: {} }), { enabled: true });
+            assert.deepStrictEqual(new ConfigObject().conditionalWrites, { enabled: true });
+        });
+
+        it('conditionalWrites should read enabled false from the file and from S3_CONDITIONAL_WRITES_ENABLED', () => {
+            assert.deepStrictEqual(parseConditionalWrites({ conditionalWrites: { enabled: false } }), {
+                enabled: false,
+            });
+            setEnv('S3_CONDITIONAL_WRITES_ENABLED', 'false');
+            assert.deepStrictEqual(parseConditionalWrites({ conditionalWrites: { enabled: true } }), {
+                enabled: false,
+            });
+            setEnv('S3_CONDITIONAL_WRITES_ENABLED', 'true');
+            assert.deepStrictEqual(parseConditionalWrites({ conditionalWrites: { enabled: false } }), {
+                enabled: true,
+            });
+        });
+
+        it('conditionalWrites should reject a non-boolean value', () => {
+            assert.throws(
+                () => parseConditionalWrites({ conditionalWrites: { enabled: 'false' } }),
+                /must be a boolean/,
+            );
+            assert.throws(() => parseConditionalWrites({ conditionalWrites: 'yes' }), /must be of type object/);
+            setEnv('S3_CONDITIONAL_WRITES_ENABLED', 'nope');
+            assert.throws(() => parseConditionalWrites(null), /"S3_CONDITIONAL_WRITES_ENABLED" must be a boolean/);
         });
     });
 
