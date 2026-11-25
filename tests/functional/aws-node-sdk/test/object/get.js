@@ -245,7 +245,7 @@ describe('GET object', () => {
             });
 
         describe('Additional headers: [Cache-Control, Content-Disposition, ' +
-            'Content-Encoding, Expires, Accept-Ranges]', () => {
+            'Content-Encoding, Content-Language, Expires, Accept-Ranges]', () => {
             describe('if specified in put object request', () => {
                 before(async () => {
                     const params = {
@@ -254,6 +254,7 @@ describe('GET object', () => {
                         CacheControl: cacheControl,
                         ContentDisposition: contentDisposition,
                         ContentEncoding: contentEncoding,
+                        ContentLanguage: contentLanguage,
                         ContentType: contentType,
                         Expires: expires,
                     };
@@ -269,12 +270,33 @@ describe('GET object', () => {
                         // to be compatible with AWS behavior
                         assert.strictEqual(res.ContentEncoding,
                           'gzip');
+                        assert.strictEqual(res.ContentLanguage, contentLanguage);
                         assert.strictEqual(res.ContentType, contentType);
                         assert.strictEqual(res.Expires.toGMTString(),
                           new Date(expires).toGMTString());
                         assert.strictEqual(res.AcceptRanges, 'bytes');
                         return done();
                     }).catch(done);
+                });
+                it('should return the response content headers set in query ' +
+                'instead of the stored ones', async () => {
+                    const overrideExpires = new Date(expires.getTime() + 24 * 60 * 60 * 1000);
+                    const res = await s3.send(new GetObjectCommand({
+                        Bucket: bucketName,
+                        Key: objectName,
+                        ResponseCacheControl: 'no-cache',
+                        ResponseContentDisposition: 'inline',
+                        ResponseContentEncoding: 'br',
+                        ResponseContentLanguage: 'fr-FR',
+                        ResponseContentType: 'text/plain',
+                        ResponseExpires: overrideExpires,
+                    }));
+                    assert.strictEqual(res.CacheControl, 'no-cache');
+                    assert.strictEqual(res.ContentDisposition, 'inline');
+                    assert.strictEqual(res.ContentEncoding, 'br');
+                    assert.strictEqual(res.ContentLanguage, 'fr-FR');
+                    assert.strictEqual(res.ContentType, 'text/plain');
+                    assert.strictEqual(res.Expires.toGMTString(), overrideExpires.toGMTString());
                 });
             });
 

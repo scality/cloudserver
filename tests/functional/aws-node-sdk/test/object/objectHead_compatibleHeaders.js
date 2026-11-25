@@ -8,7 +8,8 @@ const bucketName = 'objectheadtestheaders';
 const objectName = 'someObject';
 
 describe(
-    'HEAD object, compatibility headers [Cache-Control, ' + 'Content-Disposition, Content-Encoding, Expires]',
+    'HEAD object, compatibility headers [Cache-Control, ' +
+        'Content-Disposition, Content-Encoding, Content-Language, Expires]',
     () => {
         withV4(sigCfg => {
             let bucketUtil;
@@ -16,6 +17,7 @@ describe(
             const cacheControl = 'max-age=86400';
             const contentDisposition = 'attachment; filename="fname.ext";';
             const contentEncoding = 'gzip,aws-chunked';
+            const contentLanguage = 'en-US';
             // AWS Node SDK requires Date object, ISO-8601 string, or
             // a UNIX timestamp for Expires header
             const expires = new Date();
@@ -40,6 +42,7 @@ describe(
                             CacheControl: cacheControl,
                             ContentDisposition: contentDisposition,
                             ContentEncoding: contentEncoding,
+                            ContentLanguage: contentLanguage,
                             Expires: expires,
                         };
                         return s3.send(new PutObjectCommand(params));
@@ -60,6 +63,7 @@ describe(
                         // Should remove V4 streaming value 'aws-chunked'
                         // to be compatible with AWS behavior
                         assert.strictEqual(res.ContentEncoding, 'gzip');
+                        assert.strictEqual(res.ContentLanguage, contentLanguage);
                         assert.strictEqual(res.Expires.toGMTString(), expires.toGMTString());
                         return done();
                     })

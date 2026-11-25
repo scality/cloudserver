@@ -403,6 +403,67 @@ describe('non-versioned objectCopy', () => {
     });
 });
 
+[
+    { header: 'cache-control', source: 'max-age=86400', replace: 'no-cache' },
+    { header: 'content-disposition', source: 'attachment', replace: 'inline' },
+    { header: 'content-language', source: 'en-US', replace: 'fr-FR' },
+    // the source Content-Type is kept when REPLACE comes without one, whereas
+    // AWS stores binary/octet-stream: see CLDSRV-1115
+    { header: 'content-type', source: 'text/plain', replace: 'application/json', missing: 'text/plain' },
+    { header: 'expires', source: 'Thu, 01 Dec 2033 16:00:00 GMT', replace: 'Fri, 02 Dec 2033 16:00:00 GMT' },
+].forEach(({ header, source, replace, missing }) => {
+    describe(`objectCopy ${header}`, () => {
+        before(done => {
+            cleanup();
+            const testPutObjectRequest = versioningTestUtils.createPutObjectRequest(
+                sourceBucketName, objectKey, objData[0]);
+            testPutObjectRequest.headers[header] = source;
+            async.series(
+                [
+                    callback => bucketPut(authInfo, putDestBucketRequest, log, callback),
+                    callback => bucketPut(authInfo, putSourceBucketRequest, log, callback),
+                    callback => objectPut(authInfo, testPutObjectRequest, undefined, log, callback),
+                ],
+                done,
+            );
+        });
+
+        after(() => {
+            cleanup();
+        });
+
+        [
+            {
+                desc: `keep the source ${header} with the COPY directive`,
+                headers: {},
+                expected: source,
+            },
+            {
+                desc: `store the request ${header} with the REPLACE directive`,
+                headers: { 'x-amz-metadata-directive': 'REPLACE', [header]: replace },
+                expected: replace,
+            },
+            {
+                desc: `set ${header} to ${missing} with the REPLACE directive and no header`,
+                headers: { 'x-amz-metadata-directive': 'REPLACE' },
+                expected: missing,
+            },
+        ].forEach(({ desc, headers, expected }) => {
+            it(`should ${desc}`, done => {
+                const testObjectCopyRequest = _createObjectCopyRequest(destBucketName, headers);
+                objectCopy(authInfo, testObjectCopyRequest, sourceBucketName, objectKey, undefined, log, err => {
+                    assert.ifError(err);
+                    metadata.getObjectMD(destBucketName, objectKey, {}, log, (err, md) => {
+                        assert.ifError(err);
+                        assert.strictEqual(md[header], expected);
+                        done();
+                    });
+                });
+            });
+        });
+    });
+});
+
 describe('objectCopy overheadField', () => {
     beforeEach(done => {
         cleanup();
