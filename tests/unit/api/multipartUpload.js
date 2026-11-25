@@ -162,7 +162,7 @@ async function _uploadMpuObject(params = {}) {
     const _completeMultipartUpload = (...params) => util.promisify(cb =>
         completeMultipartUpload(...params, (err, xml, headers) => cb(err, { xml, headers })))();
 
-    const headers = { ...initiateRequest.headers };
+    const headers = { ...initiateRequest.headers, ...params.headers };
     if (params.location) {
         headers[constants.objectLocationConstraintHeader] = params.location;
     }
@@ -734,6 +734,19 @@ describe('Multipart Upload API', () => {
                         });
                     });
             });
+        });
+    });
+
+    [
+        { sent: 'aws-chunked,gzip', stored: 'gzip' },
+        { sent: 'gzip,aws-chunked', stored: 'gzip' },
+        { sent: 'aws-chunked', stored: '' },
+    ].forEach(({ sent, stored }) => {
+        it(`should store Content-Encoding "${sent}" as "${stored}" on MPU completion`, async () => {
+            await _bucketPut(authInfo, bucketPutRequest, log);
+            await _uploadMpuObject({ headers: { 'content-encoding': sent } });
+            const md = metadata.keyMaps.get(bucketName).get(objectKey);
+            assert.strictEqual(md['content-encoding'], stored);
         });
     });
 
