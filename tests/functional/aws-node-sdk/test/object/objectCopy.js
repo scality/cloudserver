@@ -1,6 +1,7 @@
 const assert = require('assert');
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 const checkError = require('../../lib/utility/checkError');
 const changeObjectLock = require('../../../../utilities/objectLock-util');
 const { fakeMetadataTransition, fakeMetadataArchive } = require('../utils/init');
@@ -1942,7 +1943,7 @@ describe('Object Copy with object lock enabled on both destination bucket and so
     });
 });
 
-describe('Object Copy checksum behavior', () => {
+describeIfChecksums('Object Copy checksum behavior', () => {
     withV4(sigCfg => {
         let bucketUtil;
         let s3;

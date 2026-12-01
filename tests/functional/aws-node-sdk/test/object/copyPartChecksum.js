@@ -13,6 +13,7 @@ const {
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
 
 const bucket = `copypart-checksum-${Date.now()}`;
@@ -26,7 +27,7 @@ const field = algo => `Checksum${algo}`;
 const allFields = ['CRC32', 'CRC32C', 'CRC64NVME', 'SHA1', 'SHA256'].map(field);
 const digest = (algo, body) => algorithms[algo.toLowerCase()].digest(body);
 
-describe('UploadPartCopy checksums', () =>
+describeIfChecksums('UploadPartCopy checksums', () =>
     withV4(sigCfg => {
         let s3;
         let bucketUtil;
@@ -420,4 +421,5 @@ describe('UploadPartCopy checksums', () =>
                 },
             );
         });
-    }));
+    }),
+);

@@ -10,6 +10,7 @@ const {
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
 
 const bucket = `list-parts-checksum-test-${Date.now()}`;
@@ -46,7 +47,7 @@ function assertNoListPartsChecksum(partList) {
     });
 }
 
-describe('ListParts checksum fields', () =>
+describeIfChecksums('ListParts checksum fields', () =>
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
@@ -185,4 +186,5 @@ describe('ListParts checksum fields', () =>
 
             await abortUpload(defaultKey, UploadId);
         });
-    }));
+    }),
+);
