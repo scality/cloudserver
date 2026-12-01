@@ -416,7 +416,10 @@ describe('non-versioned objectCopy', () => {
         before(done => {
             cleanup();
             const testPutObjectRequest = versioningTestUtils.createPutObjectRequest(
-                sourceBucketName, objectKey, objData[0]);
+                sourceBucketName,
+                objectKey,
+                objData[0],
+            );
             testPutObjectRequest.headers[header] = source;
             async.series(
                 [

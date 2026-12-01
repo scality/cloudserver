@@ -434,14 +434,17 @@ describe('objectPut API', () => {
             if (contentLanguage) {
                 headers['content-language'] = contentLanguage;
             }
-            const testPutObjectRequest = new DummyRequest({
-                bucketName,
-                namespace,
-                objectKey: objectName,
-                headers,
-                url: `/${bucketName}/${objectName}`,
-                calculatedHash: 'vnR+tLdVF79rPPfF+7YvOg==',
-            }, postBody);
+            const testPutObjectRequest = new DummyRequest(
+                {
+                    bucketName,
+                    namespace,
+                    objectKey: objectName,
+                    headers,
+                    url: `/${bucketName}/${objectName}`,
+                    calculatedHash: 'vnR+tLdVF79rPPfF+7YvOg==',
+                },
+                postBody,
+            );
 
             bucketPut(authInfo, testPutBucketRequest, log, () => {
                 objectPut(authInfo, testPutObjectRequest, undefined, log, err => {
