@@ -204,4 +204,24 @@ describe('Middleware: Collect Response Headers', () => {
             assert.strictEqual(headers['Content-Encoding'], expected);
         });
     });
+
+    [
+        { stored: 'cache-control', returned: 'Cache-Control', value: 'max-age=86400' },
+        { stored: 'content-disposition', returned: 'Content-Disposition', value: 'attachment' },
+        { stored: 'content-language', returned: 'Content-Language', value: 'en-US' },
+        { stored: 'content-type', returned: 'Content-Type', value: 'text/plain' },
+        { stored: 'expires', returned: 'Expires', value: 'Thu, 01 Dec 2033 16:00:00 GMT' },
+    ].forEach(({ stored, returned, value }) => {
+        it(`should return the stored ${stored} as ${returned}`, () => {
+            const headers = collectResponseHeaders({ [stored]: value });
+            assert.strictEqual(headers[returned], value);
+        });
+
+        [undefined, ''].forEach(empty => {
+            it(`should not return ${returned} when ${stored} is ${JSON.stringify(empty)}`, () => {
+                const headers = collectResponseHeaders({ [stored]: empty });
+                assert.strictEqual(headers[returned], undefined);
+            });
+        });
+    });
 });

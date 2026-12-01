@@ -14,6 +14,7 @@ describe('HEAD object, compatibility headers [Cache-Control, Content-Disposition
         const cacheControl = 'max-age=86400';
         const contentDisposition = 'attachment; filename="fname.ext";';
         const contentEncoding = 'gzip,aws-chunked';
+        const contentLanguage = 'en-US';
         // AWS Node SDK requires Date object, ISO-8601 string, or
         // a UNIX timestamp for Expires header
         const expires = new Date();
@@ -38,6 +39,7 @@ describe('HEAD object, compatibility headers [Cache-Control, Content-Disposition
                         CacheControl: cacheControl,
                         ContentDisposition: contentDisposition,
                         ContentEncoding: contentEncoding,
+                        ContentLanguage: contentLanguage,
                         Expires: expires,
                     };
                     return s3.send(new PutObjectCommand(params));
@@ -58,6 +60,7 @@ describe('HEAD object, compatibility headers [Cache-Control, Content-Disposition
                     // Should remove V4 streaming value 'aws-chunked'
                     // to be compatible with AWS behavior
                     assert.strictEqual(res.ContentEncoding, 'gzip');
+                    assert.strictEqual(res.ContentLanguage, contentLanguage);
                     assert.strictEqual(res.Expires.toGMTString(), expires.toGMTString());
                     return done();
                 })
