@@ -151,8 +151,11 @@ histogram, labelled by `provider`, `operation` and `outcome` (`success`,
 
 Without a `kms` array, `S3KMS` (or `S3BACKEND`) selects a KMS without
 settings: `file` (default), `mem` (testing only) or `scality`, which uses the
-`file` KMS unless the SafeNet client module `scality-kms` is installed. With a
-`kms` array, `S3KMS` is ignored and `S3BACKEND` only sets the other backends.
+`file` KMS unless the SafeNet client module `scality-kms` is installed.
+`S3KMS=kmip` and `S3KMS=aws` also work without a `kms` array, for configs
+written before it: the `kmip` or `kmsAWS` block of `config.json` becomes the
+single, default entry. With a `kms` array, `S3KMS` is ignored, `S3BACKEND` only
+sets the other backends, and `kmip` or `kmsAWS` blocks are rejected.
 
 The `S3KMIP_*` variables apply to the default entry when it is a `kmip` entry:
 its own settings override them, and it can take its host from `S3KMIP_HOSTS`.

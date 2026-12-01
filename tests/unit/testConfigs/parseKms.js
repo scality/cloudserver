@@ -197,14 +197,11 @@ describe('parseKms Function', () => {
             assert.deepStrictEqual(configInstance.kmsIgnoredEnvironment, []);
         });
 
-        [
-            ['kmip', { kmip: { providerName: 'thales' } }],
-            ['kmsAWS', { kmsAWS: { providerName: 'acme' } }],
-        ].forEach(([key, config]) => {
-            it(`should reject the ${key} key`, () => {
+        ['kmip', 'kmsAWS'].forEach(key => {
+            it(`should reject a ${key} block`, () => {
                 assert.throws(
-                    () => configInstance._parseKms(config),
-                    /kmip and kmsAWS are replaced by entries of the kms array/,
+                    () => configInstance._parseKms({ kms: [kmipEntry], [key]: { providerName: 'other' } }),
+                    /kmip and kmsAWS cannot be set along with the kms array/,
                 );
             });
         });
@@ -381,12 +378,15 @@ describe('parseKms Function', () => {
             assert.strictEqual(configInstance.getDefaultKms().protocol, 'file');
         });
 
-        ['kmip', 'aws'].forEach(name => {
-            it(`should reject S3KMS=${name}`, () => {
+        [
+            ['kmip', 'kmip'],
+            ['aws', 'kmsAWS'],
+        ].forEach(([name, key]) => {
+            it(`should reject S3KMS=${name} without a ${key} block`, () => {
                 process.env.S3KMS = name;
                 assert.throws(
                     () => configInstance._parseKms({}),
-                    new RegExp(`S3KMS=${name} needs an entry with a providerName in the kms array`),
+                    new RegExp(`S3KMS=${name} requires a ${key} block in config.json`),
                 );
             });
         });
@@ -394,6 +394,39 @@ describe('parseKms Function', () => {
         it('should reject an unknown S3KMS', () => {
             process.env.S3KMS = 'unknown';
             assert.throws(() => configInstance._parseKms({}), /S3KMS should be one of mem\/file\/cdmi\/scality/);
+        });
+    });
+
+    describe('with the kmip and kmsAWS blocks of a config without kms array', () => {
+        const legacyConfig = {
+            kmip: { providerName: 'thales', transport: kmipEntry.transport },
+            kmsAWS: {
+                providerName: awsEntry.providerName,
+                endpoint: awsEntry.endpoint,
+                ak: awsEntry.ak,
+                sk: awsEntry.sk,
+            },
+        };
+
+        [
+            ['kmip', 'kmip', 'thales'],
+            ['aws', 'aws_kms', 'acme'],
+        ].forEach(([name, protocol, providerName]) => {
+            it(`should use the block selected by S3KMS=${name} as the default kms entry`, () => {
+                process.env.S3KMS = name;
+                configInstance._parseKms(legacyConfig);
+                assert.deepStrictEqual(
+                    configInstance.kms.map(entry => [entry.protocol, entry.providerName, entry.default]),
+                    [[protocol, providerName, true]],
+                );
+                assert.deepStrictEqual(configInstance.kmsIgnoredEnvironment, []);
+            });
+        });
+
+        it('should ignore them when S3KMS selects another KMS', () => {
+            process.env.S3KMS = 'file';
+            configInstance._parseKms(legacyConfig);
+            assert.deepStrictEqual(configInstance.kms, [{ protocol: 'file', default: true, settings: {} }]);
         });
     });
 
