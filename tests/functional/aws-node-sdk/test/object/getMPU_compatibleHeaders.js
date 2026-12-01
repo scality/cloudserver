@@ -18,6 +18,7 @@ describe('GET multipart upload object [Cache-Control, Content-Disposition, Conte
         let s3;
         const cacheControl = 'max-age=86400';
         const contentDisposition = 'attachment; filename="fname.ext";';
+        const contentLanguage = 'en-US';
         // AWS Node SDK requires Date object, ISO-8601 string, or
         // a UNIX timestamp for Expires header
         const expires = new Date();
@@ -79,6 +80,7 @@ describe('GET multipart upload object [Cache-Control, Content-Disposition, Conte
                             CacheControl: cacheControl,
                             ContentDisposition: contentDisposition,
                             ContentEncoding: sent,
+                            ContentLanguage: contentLanguage,
                             Expires: expires,
                         }),
                     );
@@ -109,6 +111,7 @@ describe('GET multipart upload object [Cache-Control, Content-Disposition, Conte
                     assert.strictEqual(res.CacheControl, cacheControl);
                     assert.strictEqual(res.ContentDisposition, contentDisposition);
                     assert.strictEqual(res.ContentEncoding, expected);
+                    assert.strictEqual(res.ContentLanguage, contentLanguage);
                     assert.strictEqual(res.Expires.toGMTString(), expires.toGMTString());
                 },
             );
