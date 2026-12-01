@@ -459,7 +459,7 @@ describe('Object Copy', () => {
                                 assert.strictEqual(res.ContentDisposition, originalContentDisposition);
                                 // Should remove V4 streaming value 'aws-chunked'
                                 // to be compatible with AWS behavior
-                                assert.strictEqual(res.ContentEncoding, 'base64,');
+                                assert.strictEqual(res.ContentEncoding, 'base64');
                                 assert.strictEqual(res.Expires.toGMTString(), originalExpires.toGMTString());
                                 done();
                             })
@@ -634,7 +634,7 @@ describe('Object Copy', () => {
                                 assert.strictEqual(res.ContentDisposition, newContentDisposition);
                                 // Should remove V4 streaming value 'aws-chunked'
                                 // to be compatible with AWS behavior
-                                assert.strictEqual(res.ContentEncoding, 'gzip,');
+                                assert.strictEqual(res.ContentEncoding, 'gzip');
                                 assert.strictEqual(res.Expires.toGMTString(), newExpires.toGMTString());
                                 done();
                             })
@@ -703,7 +703,7 @@ describe('Object Copy', () => {
                     s3.send(new GetObjectCommand({ Bucket: destBucketName, Key: destObjName })).then(res => {
                         assert.strictEqual(res.CacheControl, originalCacheControl);
                         assert.strictEqual(res.ContentDisposition, originalContentDisposition);
-                        assert.strictEqual(res.ContentEncoding, 'base64,');
+                        assert.strictEqual(res.ContentEncoding, 'base64');
                         assert.strictEqual(res.Expires.toGMTString(), originalExpires.toGMTString());
                         done();
                     });
