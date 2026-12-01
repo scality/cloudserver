@@ -57,7 +57,7 @@ describe('HEAD object, compatibility headers [Cache-Control, Content-Disposition
                     assert.strictEqual(res.ContentDisposition, contentDisposition);
                     // Should remove V4 streaming value 'aws-chunked'
                     // to be compatible with AWS behavior
-                    assert.strictEqual(res.ContentEncoding, 'gzip,');
+                    assert.strictEqual(res.ContentEncoding, 'gzip');
                     assert.strictEqual(res.Expires.toGMTString(), expires.toGMTString());
                     return done();
                 })

@@ -11,29 +11,18 @@ const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
 
 const bucketName = 'testgetmpubucket';
-const objectName = 'key';
 
 describe('GET multipart upload object [Cache-Control, Content-Disposition, Content-Encoding, Expires headers]', () => {
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
-        let uploadId;
         const cacheControl = 'max-age=86400';
         const contentDisposition = 'attachment; filename="fname.ext";';
-        const contentEncoding = 'aws-chunked,gzip';
         // AWS Node SDK requires Date object, ISO-8601 string, or
         // a UNIX timestamp for Expires header
         const expires = new Date();
 
         before(() => {
-            const params = {
-                Bucket: bucketName,
-                Key: objectName,
-                CacheControl: cacheControl,
-                ContentDisposition: contentDisposition,
-                ContentEncoding: contentEncoding,
-                Expires: expires,
-            };
             bucketUtil = new BucketUtility('default', sigCfg);
             s3 = bucketUtil.s3;
             return bucketUtil
@@ -51,14 +40,6 @@ describe('GET multipart upload object [Cache-Control, Content-Disposition, Conte
                 .then(() => {
                     process.stdout.write('creating bucket\n');
                     return s3.send(new CreateBucketCommand({ Bucket: bucketName }));
-                })
-                .then(() => {
-                    process.stdout.write('initiating multipart upload\n');
-                    return s3.send(new CreateMultipartUploadCommand(params));
-                })
-                .then(res => {
-                    uploadId = res.UploadId;
-                    return uploadId;
                 })
                 .catch(err => {
                     process.stdout.write(`Error in before: ${err}\n`);
@@ -78,54 +59,59 @@ describe('GET multipart upload object [Cache-Control, Content-Disposition, Conte
                     throw err;
                 });
         });
-        it(
-            'should return additional headers when get request is performed ' +
-                'on MPU, when they are specified in creation of MPU',
-            () => {
-                const params = { Bucket: bucketName, Key: 'key', PartNumber: 1, UploadId: uploadId };
-                return s3
-                    .send(new UploadPartCommand(params))
-                    .catch(err => {
-                        process.stdout.write(`Error in uploadPart ${err}\n`);
-                        throw err;
-                    })
-                    .then(res => {
-                        process.stdout.write('about to complete multipart upload\n');
-                        return s3.send(
-                            new CompleteMultipartUploadCommand({
-                                Bucket: bucketName,
-                                Key: objectName,
-                                UploadId: uploadId,
-                                MultipartUpload: {
-                                    Parts: [{ ETag: res.ETag, PartNumber: 1 }],
-                                },
-                            }),
-                        );
-                    })
-                    .catch(err => {
-                        process.stdout.write(`Error completing upload ${err}\n`);
-                        throw err;
-                    })
-                    .then(() => {
-                        process.stdout.write('about to get object\n');
-                        return s3.send(
-                            new GetObjectCommand({
-                                Bucket: bucketName,
-                                Key: objectName,
-                            }),
-                        );
-                    })
-                    .catch(err => {
-                        process.stdout.write(`Error getting object ${err}\n`);
-                        throw err;
-                    })
-                    .then(res => {
-                        assert.strictEqual(res.CacheControl, cacheControl);
-                        assert.strictEqual(res.ContentDisposition, contentDisposition);
-                        assert.strictEqual(res.ContentEncoding, 'gzip');
-                        assert.strictEqual(res.Expires.toGMTString(), expires.toGMTString());
-                    });
-            },
-        );
+
+        // The V4 streaming value 'aws-chunked' should be removed, in any
+        // position, to be compatible with AWS behavior
+        [
+            { sent: 'aws-chunked,gzip', expected: 'gzip' },
+            { sent: 'gzip,aws-chunked', expected: 'gzip' },
+            { sent: 'aws-chunked', expected: undefined },
+        ].forEach(({ sent, expected }) => {
+            it(
+                'should return additional headers when get request is performed ' +
+                    `on MPU, when they are specified in creation of MPU (${sent})`,
+                async () => {
+                    const key = `key-${sent}`;
+                    const { UploadId } = await s3.send(
+                        new CreateMultipartUploadCommand({
+                            Bucket: bucketName,
+                            Key: key,
+                            CacheControl: cacheControl,
+                            ContentDisposition: contentDisposition,
+                            ContentEncoding: sent,
+                            Expires: expires,
+                        }),
+                    );
+                    const { ETag } = await s3.send(
+                        new UploadPartCommand({
+                            Bucket: bucketName,
+                            Key: key,
+                            PartNumber: 1,
+                            UploadId,
+                        }),
+                    );
+                    await s3.send(
+                        new CompleteMultipartUploadCommand({
+                            Bucket: bucketName,
+                            Key: key,
+                            UploadId,
+                            MultipartUpload: {
+                                Parts: [{ ETag, PartNumber: 1 }],
+                            },
+                        }),
+                    );
+                    const res = await s3.send(
+                        new GetObjectCommand({
+                            Bucket: bucketName,
+                            Key: key,
+                        }),
+                    );
+                    assert.strictEqual(res.CacheControl, cacheControl);
+                    assert.strictEqual(res.ContentDisposition, contentDisposition);
+                    assert.strictEqual(res.ContentEncoding, expected);
+                    assert.strictEqual(res.Expires.toGMTString(), expires.toGMTString());
+                },
+            );
+        });
     });
 });
