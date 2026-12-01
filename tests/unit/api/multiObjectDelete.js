@@ -11,6 +11,7 @@ const multiObjectDelete = require('../../../lib/api/multiObjectDelete');
 const { cleanup, DummyRequestLogger, makeAuthInfo } = require('../helpers');
 const DummyRequest = require('../DummyRequest');
 const { bucketPut } = require('../../../lib/api/bucketPut');
+const bucketPutPolicy = require('../../../lib/api/bucketPutPolicy');
 const metadataWrapper = require('../../../lib/metadata/wrapper');
 const objectPut = require('../../../lib/api/objectPut');
 const { config } = require('../../../lib/Config');
@@ -658,5 +659,57 @@ describe('multiObjectDelete per-key authorization results', () => {
                 });
             }),
         );
+    });
+
+    describe('with a bucket policy denying the deletion of allow/protected/*', () => {
+        beforeEach(done => {
+            const putPolicyRequest = new DummyRequest({
+                bucketName,
+                namespace,
+                headers: { host: `${bucketName}.s3.amazonaws.com` },
+                url: '/',
+                socket: {},
+                post: JSON.stringify({
+                    Version: '2012-10-17',
+                    Statement: [
+                        {
+                            Effect: 'Deny',
+                            Principal: '*',
+                            Action: 's3:DeleteObject',
+                            Resource: `arn:aws:s3:::${bucketName}/allow/protected/*`,
+                        },
+                    ],
+                }),
+            });
+            bucketPutPolicy(authInfo, putPolicyRequest, log, done);
+        });
+
+        it('should deny a key matched by the bucket policy and delete the others', done => {
+            putObject('allow/protected/p', () =>
+                putObject('allow/p', () => {
+                    const request = makeDeleteRequest(['allow/protected/p', 'allow/p']);
+                    multiObjectDelete.multiObjectDelete(userAuthInfo, request, log, (err, xml) => {
+                        assert.strictEqual(err, null);
+                        assert.match(xml, /<Error><Key>allow\/protected\/p<\/Key><Code>AccessDenied<\/Code>/);
+                        assert.match(xml, /<Deleted><Key>allow\/p<\/Key><\/Deleted>/);
+                        assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/protected/p'), true);
+                        assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/p'), false);
+                        done();
+                    });
+                }),
+            );
+        });
+
+        it('should deny a key matched by the bucket policy when it is the only key', done => {
+            putObject('allow/protected/q', () => {
+                const request = makeDeleteRequest(['allow/protected/q']);
+                multiObjectDelete.multiObjectDelete(userAuthInfo, request, log, (err, xml) => {
+                    assert.strictEqual(err, null);
+                    assert.match(xml, /<Error><Key>allow\/protected\/q<\/Key><Code>AccessDenied<\/Code>/);
+                    assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/protected/q'), true);
+                    done();
+                });
+            });
+        });
     });
 });
