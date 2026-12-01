@@ -509,7 +509,10 @@ describe('objectCopy Content-Encoding', () => {
         // a value with a leftover separator, as stored before aws-chunked
         // removal was fixed
         const testPutObjectRequest = versioningTestUtils.createPutObjectRequest(
-            sourceBucketName, objectKey, objData[0]);
+            sourceBucketName,
+            objectKey,
+            objData[0],
+        );
         testPutObjectRequest.headers['content-encoding'] = 'gzip,';
         async.series(
             [
