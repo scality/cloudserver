@@ -499,6 +499,33 @@ describe('GET Bucket - AWS.S3.listObjects', () => {
             });
         });
 
+        it('should not return RestoreStatus for an object that has no restore state', async () => {
+            const s3 = bucketUtil.s3;
+            const Bucket = bucketName;
+            const OptionalObjectAttributes = ['RestoreStatus'];
+            await s3.putObject({ Bucket, Key: 'never-archived' }).promise();
+
+            // the SDK does not parse RestoreStatus in ListObjectVersions, so the XML is checked
+            const listXml = req => new Promise((resolve, reject) => {
+                let rawXml = '';
+                req.on('httpData', chunk => { rawXml += chunk; });
+                req.on('error', reject);
+                req.on('success', () => parseString(rawXml, (err, xml) => (err ? reject(err) : resolve(xml))));
+                req.send();
+            });
+            const [v1, v2, versions] = await Promise.all([
+                listXml(s3.listObjects({ Bucket, OptionalObjectAttributes })),
+                listXml(s3.listObjectsV2({ Bucket, OptionalObjectAttributes })),
+                listXml(s3.listObjectVersions({ Bucket, OptionalObjectAttributes })),
+            ]);
+            for (const entries of [v1.ListBucketResult.Contents, v2.ListBucketResult.Contents,
+                versions.ListVersionsResult.Version]) {
+                assert.strictEqual(entries.length, 1);
+                assert.strictEqual(entries[0].Key[0], 'never-archived');
+                assert.strictEqual(entries[0].RestoreStatus, undefined);
+            }
+        });
+
         const describeBypass = isVaultScality && internalPortBypassBP ? describe : describe.skip;
         describeBypass('x-amz-optional-attributes header', () => {
             let policyWithoutPermission;

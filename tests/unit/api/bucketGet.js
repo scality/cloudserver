@@ -1,13 +1,16 @@
 const assert = require('assert');
 const querystring = require('querystring');
+const { promisify } = require('util');
 
 const async = require('async');
-const { parseString } = require('xml2js');
+const { parseString, parseStringPromise } = require('xml2js');
 
 const { bucketGet } = require('../../../lib/api/bucketGet');
 const { bucketPut } = require('../../../lib/api/bucketPut');
+const bucketPutVersioning = require('../../../lib/api/bucketPutVersioning');
 const objectPut = require('../../../lib/api/objectPut');
-const { cleanup, DummyRequestLogger, makeAuthInfo } = require('../helpers');
+const metadata = require('../../../lib/metadata/wrapper');
+const { cleanup, DummyRequestLogger, makeAuthInfo, versioningTestUtils } = require('../helpers');
 const DummyRequest = require('../DummyRequest');
 
 const authInfo = makeAuthInfo('accessKey1');
@@ -335,6 +338,33 @@ describe('bucketGet API V2', () => {
     });
 
     describe('x-amz-optional-object-attributes header', () => {
+        const oneDay = 24 * 60 * 60 * 1000;
+        const archiveInfo = { archiveId: 'archive-1', archiveVersion: 1 };
+        const restoreExpiry = new Date(Date.now() + oneDay);
+        const restoredArchive = {
+            archiveInfo,
+            restoreRequestedAt: new Date(Date.now() - oneDay),
+            restoreRequestedDays: 2,
+            restoreCompletedAt: new Date(Date.now() - oneDay / 2),
+            restoreWillExpireAt: restoreExpiry,
+        };
+
+        // sets the archive field of an object, as the cold storage services do
+        const setArchive = (key, archive, cb) =>
+            metadata.getObjectMD(bucketName, key, {}, log, (err, objMD) => {
+                if (err) {
+                    return cb(err);
+                }
+                return metadata.putObjectMD(
+                    bucketName,
+                    key,
+                    { ...objMD, archive },
+                    { versionId: objMD.versionId },
+                    log,
+                    putErr => cb(putErr),
+                );
+            });
+
         it('should return an error if the header is empty', done => {
             const testGetRequest = Object.assign({
                 query: {},
@@ -562,6 +592,83 @@ describe('bucketGet API V2', () => {
                 assert.strictEqual(content.Key[0], objectNameMeta);
                 assert.strictEqual(content['x-amz-meta-color'][0], 'yellow');
                 done();
+            });
+        });
+        describe('RestoreStatus', () => {
+            // archive field of one object per restore state, keyed by object name
+            const archiveByState = {
+                'never-archived': undefined,
+                'archived-never-restored': { archiveInfo },
+                'restore-in-progress': {
+                    archiveInfo,
+                    restoreRequestedAt: new Date(),
+                    restoreRequestedDays: 2,
+                },
+                'restore-completed': restoredArchive,
+            };
+            const expectedRestoreStatusByState = {
+                'never-archived': undefined,
+                'archived-never-restored': undefined,
+                'restore-in-progress': [{ IsRestoreInProgress: ['true'] }],
+                'restore-completed': [
+                    { IsRestoreInProgress: ['false'], RestoreExpiryDate: [restoreExpiry.toISOString()] },
+                ],
+            };
+
+            const putObjectInEveryState = async () => {
+                for (const [key, archive] of Object.entries(archiveByState)) {
+                    const request = versioningTestUtils.createPutObjectRequest(bucketName, key, postBody);
+                    await promisify(objectPut)(authInfo, request, undefined, log);
+                    if (archive) {
+                        await promisify(setArchive)(key, archive);
+                    }
+                }
+            };
+
+            const listWithRestoreStatus = async query => {
+                const request = {
+                    ...baseGetRequest,
+                    headers: { ...baseGetRequest.headers, 'x-amz-optional-object-attributes': 'RestoreStatus' },
+                    query,
+                    url: `${baseUrl}?${querystring.stringify(query)}`,
+                };
+                const xml = await promisify(bucketGet)(authInfo, request, log);
+                return parseStringPromise(xml);
+            };
+
+            const assertRestoreStatusByState = entries => {
+                assert.deepStrictEqual(entries.map(entry => entry.Key[0]).sort(), Object.keys(archiveByState).sort());
+                for (const entry of entries) {
+                    assert.deepStrictEqual(
+                        entry.RestoreStatus,
+                        expectedRestoreStatusByState[entry.Key[0]],
+                        `RestoreStatus of ${entry.Key[0]}`,
+                    );
+                }
+            };
+
+            [
+                { api: 'ListObjects', query: {} },
+                { api: 'ListObjectsV2', query: { 'list-type': '2' } },
+            ].forEach(({ api, query }) => {
+                it(`should return RestoreStatus only for objects with a restore state in ${api}`, async () => {
+                    await promisify(bucketPut)(authInfo, testPutBucketRequest, log);
+                    await putObjectInEveryState();
+                    const result = await listWithRestoreStatus(query);
+                    assertRestoreStatusByState(result.ListBucketResult.Contents);
+                });
+            });
+
+            it('should return RestoreStatus only for objects with a restore state in ListObjectVersions', async () => {
+                await promisify(bucketPut)(authInfo, testPutBucketRequest, log);
+                await promisify(bucketPutVersioning)(
+                    authInfo,
+                    versioningTestUtils.createBucketPutVersioningReq(bucketName, 'Enabled'),
+                    log,
+                );
+                await putObjectInEveryState();
+                const result = await listWithRestoreStatus({ versions: '' });
+                assertRestoreStatusByState(result.ListVersionsResult.Version);
             });
         });
     });
