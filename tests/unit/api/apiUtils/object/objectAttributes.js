@@ -118,6 +118,34 @@ describe('buildXmlAttributes', () => {
             assert.strictEqual(result[3], '</RestoreStatus>');
         });
 
+        it('should generate RestoreStatus XML without expiry date while a restore is in progress', () => {
+            const result = [];
+            const restoringMD = { ...objectMD, restoreStatus: { inProgress: true } };
+            buildAttributesXml(restoringMD, userMetadata, ['RestoreStatus'], result);
+
+            assert.deepStrictEqual(result, [
+                '<RestoreStatus>',
+                '<IsRestoreInProgress>true</IsRestoreInProgress>',
+                '</RestoreStatus>',
+            ]);
+        });
+
+        it('should not generate RestoreStatus XML for an object that was never archived', () => {
+            const result = [];
+            const neverArchivedMD = { ...objectMD, restoreStatus: undefined };
+            buildAttributesXml(neverArchivedMD, userMetadata, ['RestoreStatus'], result);
+
+            assert.deepStrictEqual(result, []);
+        });
+
+        it('should not generate RestoreStatus XML for an archived object that was never restored', () => {
+            const result = [];
+            const archivedMD = { ...objectMD, restoreStatus: { inProgress: false, expiryDate: undefined } };
+            buildAttributesXml(archivedMD, userMetadata, ['RestoreStatus'], result);
+
+            assert.deepStrictEqual(result, []);
+        });
+
         it('should ignore unknown attributes', () => {
             const result = [];
             buildAttributesXml(objectMD, userMetadata, ['UnknownAttribute', 'ETag'], result);

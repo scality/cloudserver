@@ -4,6 +4,7 @@ const {
     PutObjectCommand,
     ListObjectsCommand,
     ListObjectsV2Command,
+    ListObjectVersionsCommand,
     PutBucketPolicyCommand,
     DeleteBucketPolicyCommand,
     S3Client,
@@ -534,6 +535,24 @@ describe('GET Bucket - AWS.S3.listObjects', () => {
                 assert.strictEqual(decryptToken(data.NextContinuationToken), k);
                 assert.strictEqual($metadata.httpStatusCode, 200);
             });
+        });
+
+        it('should not return RestoreStatus for an object that has no restore state', async () => {
+            const s3 = bucketUtil.s3;
+            const Bucket = bucketName;
+            const OptionalObjectAttributes = ['RestoreStatus'];
+            await s3.send(new PutObjectCommand({ Bucket, Key: 'never-archived' }));
+
+            const [v1, v2, versions] = await Promise.all([
+                s3.send(new ListObjectsCommand({ Bucket, OptionalObjectAttributes })),
+                s3.send(new ListObjectsV2Command({ Bucket, OptionalObjectAttributes })),
+                s3.send(new ListObjectVersionsCommand({ Bucket, OptionalObjectAttributes })),
+            ]);
+            for (const entries of [v1.Contents, v2.Contents, versions.Versions]) {
+                assert.strictEqual(entries.length, 1);
+                assert.strictEqual(entries[0].Key, 'never-archived');
+                assert.strictEqual(entries[0].RestoreStatus, undefined);
+            }
         });
 
         const describeBypass = isVaultScality && internalPortBypassBP ? describe : describe.skip;
