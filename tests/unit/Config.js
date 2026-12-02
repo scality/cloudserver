@@ -507,6 +507,83 @@ describe('Config', () => {
         });
     });
 
+    describe('rest and website endpoints', () => {
+        let sandbox;
+        let readFileStub;
+
+        const loadConfig = overrides => {
+            const modifiedConfig = { ...defaultConfig, ...overrides };
+            readFileStub.withArgs(sinon.match(/config.json$/)).returns(JSON.stringify(modifiedConfig));
+            return new ConfigObject();
+        };
+
+        beforeEach(() => {
+            sandbox = sinon.createSandbox();
+            readFileStub = sandbox.stub(fs, 'readFileSync');
+            readFileStub.callThrough();
+        });
+
+        afterEach(() => {
+            sandbox.restore();
+        });
+
+        it('should lowercase rest endpoints when loading the config', () => {
+            const config = loadConfig({
+                restEndpoints: {
+                    'localhost': 'us-east-1',
+                    'S3.Example.COM': 'us-east-1',
+                    'other.example.com': 'scality-us-west-1',
+                },
+            });
+            assert.deepStrictEqual(config.restEndpoints, {
+                'localhost': 'us-east-1',
+                's3.example.com': 'us-east-1',
+                'other.example.com': 'scality-us-west-1',
+            });
+        });
+
+        it('should lowercase and deduplicate website endpoints when loading the config', () => {
+            const config = loadConfig({
+                websiteEndpoints: ['S3-Website.Example.com', 's3-website.example.com', 'other.example.com'],
+            });
+            assert.deepStrictEqual(config.websiteEndpoints, ['s3-website.example.com', 'other.example.com']);
+        });
+
+        [
+            ['different locations', 'scality-us-west-1'],
+            ['the same location', 'us-east-1'],
+        ].forEach(([desc, location]) => {
+            it(`should reject rest endpoints that only differ by case, with ${desc}`, () => {
+                assert.throws(
+                    () =>
+                        loadConfig({
+                            restEndpoints: { 's3.example.com': 'us-east-1', 'S3.Example.com': location },
+                        }),
+                    /bad config: rest endpoints "s3.example.com" and "S3.Example.com" only differ by case/,
+                );
+            });
+        });
+
+        it('should lowercase rest endpoints set at runtime', () => {
+            const config = new ConfigObject();
+            let emitted = false;
+            config.on('rest-endpoints-update', () => {
+                emitted = true;
+            });
+            config.setRestEndpoints({ 'S3.Example.com': 'us-east-1' });
+            assert.deepStrictEqual(config.restEndpoints, { 's3.example.com': 'us-east-1' });
+            assert.strictEqual(emitted, true);
+        });
+
+        it('should reject rest endpoints set at runtime that only differ by case', () => {
+            const config = new ConfigObject();
+            assert.throws(
+                () => config.setRestEndpoints({ 's3.example.com': 'us-east-1', 'S3.EXAMPLE.COM': 'us-east-1' }),
+                /only differ by case/,
+            );
+        });
+    });
+
     describe('scuba option setup', () => {
         let oldConfig;
 
