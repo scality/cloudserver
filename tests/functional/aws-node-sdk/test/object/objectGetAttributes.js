@@ -12,6 +12,7 @@ const {
 const { GetObjectAttributesExtendedCommand } = require('@scality/cloudserverclient');
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums, itIfChecksums } = require('../../lib/utility/test-utils');
 const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
 
 const bucket = 'testbucket';
@@ -139,7 +140,7 @@ describe('objectGetAttributes', () => {
             assert.strictEqual(data.ETag, expectedMD5);
         });
 
-        it('should return ChecksumCRC64NVME for object', async () => {
+        itIfChecksums('should return ChecksumCRC64NVME for object', async () => {
             const data = await s3.send(
                 new GetObjectAttributesCommand({
                     Bucket: bucket,
@@ -573,7 +574,7 @@ describe('objectGetAttributes with user metadata', () => {
     });
 });
 
-describe('objectGetAttributes with checksum', () => {
+describeIfChecksums('objectGetAttributes with checksum', () => {
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
