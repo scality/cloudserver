@@ -1,6 +1,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpRequestAuthV4 = require('../utils/HttpRequestAuthV4');
+const { describeIfChecksums } = require('../../aws-node-sdk/lib/utility/test-utils');
 
 const bucket = 'xxx';
 const objectKey = 'key';
@@ -15,7 +16,7 @@ const authCredentials = {
 
 const itSkipIfAWS = process.env.AWS_ON_AIR ? it.skip : it;
 
-describe('Test x-amz-checksums', () => {
+describeIfChecksums('Test x-amz-checksums', () => {
     const algos = [
         { name: 'CRC32', objDataDigest: '6Le+Qw==', validWrong: 'AAAAAA==' },
         { name: 'CRC32C', objDataDigest: 'wdBDMA==', validWrong: 'AAAAAA==' },

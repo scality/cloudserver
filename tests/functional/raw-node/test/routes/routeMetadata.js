@@ -12,6 +12,7 @@ const { makeRequest } = require('../../utils/makeRequest');
 const MetadataMock = require('../../utils/MetadataMock');
 const { getCredentials } = require('../../../aws-node-sdk/test/support/credentials');
 const BucketUtility = require('../../../aws-node-sdk/lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../../aws-node-sdk/lib/utility/test-utils');
 const metadataMock = new MetadataMock();
 
 const ipAddress = process.env.IP ? process.env.IP : 'localhost';
@@ -161,7 +162,7 @@ describe('metadata routes with metadata', () => {
     });
 });
 
-describe('checksum stored in object metadata after PutObject', () => {
+describeIfChecksums('checksum stored in object metadata after PutObject', () => {
     const bucketUtil = new BucketUtility('default', { signatureVersion: 'v4' });
     const s3 = bucketUtil.s3;
 

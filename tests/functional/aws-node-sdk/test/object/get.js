@@ -21,6 +21,7 @@ const {
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 const changeObjectLock = require('../../../../utilities/objectLock-util');
 const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
 
@@ -1273,7 +1274,7 @@ describe('GET object with object lock', () => {
     });
 });
 
-describe('GET object checksum mode', () => {
+describeIfChecksums('GET object checksum mode', () => {
     withV4(sigCfg => {
         let bucketUtil;
         let s3;

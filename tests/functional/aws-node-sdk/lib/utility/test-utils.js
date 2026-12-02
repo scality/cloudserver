@@ -18,8 +18,14 @@ function hasLocation(lc) {
  */
 const hasColdStorage = config.supportedLifecycleRules.some(rule => rule.endsWith('Transition'));
 
+const checksumsEnabled = config.integrityChecks.enabled;
+const describeIfChecksums = checksumsEnabled ? describe : describe.skip;
+const itIfChecksums = checksumsEnabled ? it : it.skip;
+
 module.exports = {
     describeSkipIfNotMultiple,
     hasLocation,
     hasColdStorage,
+    describeIfChecksums,
+    itIfChecksums,
 };

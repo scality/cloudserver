@@ -9,11 +9,12 @@ const {
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 
 const bucket = `list-mpu-checksum-test-${Date.now()}`;
 const key = 'test-checksum-key';
 
-describe('ListMultipartUploads checksum fields', () =>
+describeIfChecksums('ListMultipartUploads checksum fields', () =>
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
@@ -166,4 +167,5 @@ describe('ListMultipartUploads checksum fields', () =>
                 assert.strictEqual(withChecksumUpload.ChecksumType, 'COMPOSITE');
             });
         });
-    }));
+    }),
+);

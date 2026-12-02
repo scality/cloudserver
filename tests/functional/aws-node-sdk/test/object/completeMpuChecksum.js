@@ -12,6 +12,7 @@ const {
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
 
 const bucket = `mpu-complete-checksum-${Date.now()}`;
@@ -32,7 +33,7 @@ const COMBOS = [
 
 const tagField = algo => `Checksum${algo}`;
 
-describe('CompleteMultipartUpload final-object checksum', () =>
+describeIfChecksums('CompleteMultipartUpload final-object checksum', () =>
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
@@ -321,4 +322,5 @@ describe('CompleteMultipartUpload final-object checksum', () =>
                 );
             });
         });
-    }));
+    }),
+);

@@ -10,6 +10,7 @@ const {
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
 
 const bucket = `mpu-part-checksum-test-${Date.now()}`;
@@ -56,7 +57,7 @@ async function assertPartChecksumStored(s3, uploadId, partNumber, checksumHeader
     assert.strictEqual(found[checksumHeader], expectedChecksum);
 }
 
-describe('UploadPart checksum validation', () =>
+describeIfChecksums('UploadPart checksum validation', () =>
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
@@ -356,4 +357,5 @@ describe('UploadPart checksum validation', () =>
                 });
             });
         });
-    }));
+    }),
+);
