@@ -1305,10 +1305,9 @@
   resolved "https://registry.yarnpkg.com/@rtsao/scc/-/scc-1.1.0.tgz#927dd2fae9bc3361403ac2c7a00c32ddce9ad7e8"
   integrity sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==
 
-"@scality/arsenal@^8.6.0-0", "@scality/arsenal@^8.6.7":
+"@scality/arsenal@^8.6.0-0", "@scality/arsenal@git+https://github.com/scality/Arsenal.git#9c1a5d5f3304d1bab55bb728918a3a60dec08063":
   version "8.6.7"
-  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.7.tgz#35eeba6032230d88f7047e1c26f4f9da8bb46cdb"
-  integrity sha512-/N/l2Qov/QxIAW1UzizBKiy+UnyxUlSyc7O55okDHLzAIfHLuuvgJgHjxkAQsn1J7eU7tuA4MeeK9vosAcRCGw==
+  resolved "git+https://github.com/scality/Arsenal.git#9c1a5d5f3304d1bab55bb728918a3a60dec08063"
   dependencies:
     "@aws-sdk/client-kms" "^3.975.0"
     "@aws-sdk/client-s3" "^3.975.0"
@@ -1406,7 +1405,7 @@
   resolved "https://codeload.github.com/scality/utapi/tar.gz/0977b6b64d04683182da572be7f0aee524d98cf4"
   dependencies:
     "@aws-sdk/client-iam" "^3.975.0"
-    "@scality/arsenal" "^8.6.0-0"
+    "@scality/arsenal" "^8.6.0"
     "@scality/bucketclient" scality/bucketclient#8.3.0
     "@senx/warp10" "1.0.14"
     async "^3.2.6"
