@@ -5,6 +5,7 @@ const { algorithms } = require('../../../../lib/api/apiUtils/integrity/validateC
 
 const { makeS3Request } = require('../utils/makeRequest');
 const HttpRequestAuthV4 = require('../utils/HttpRequestAuthV4');
+const { describeIfChecksums } = require('../../aws-node-sdk/lib/utility/test-utils');
 
 const bucket = 'checksumrejectionbucket';
 const objectKey = 'key';
@@ -728,7 +729,7 @@ function makeLargeBodyTests(urlFn) {
     );
 }
 
-describe('PutObject: bad checksum is rejected', () => {
+describeIfChecksums('PutObject: bad checksum is rejected', () => {
     before(done => {
         makeS3Request({ method: 'PUT', authCredentials, bucket }, err => {
             assert.ifError(err);
@@ -761,7 +762,7 @@ describe('PutObject: bad checksum is rejected', () => {
     }
 });
 
-describe('UploadPart: bad checksum is rejected', () => {
+describeIfChecksums('UploadPart: bad checksum is rejected', () => {
     let uploadId;
 
     before(done => {
@@ -835,7 +836,7 @@ describe('UploadPart: bad checksum is rejected', () => {
     }
 });
 
-describe('PutObject: trailer and checksum protocol scenarios', () => {
+describeIfChecksums('PutObject: trailer and checksum protocol scenarios', () => {
     before(done => {
         makeS3Request({ method: 'PUT', authCredentials, bucket }, err => {
             assert.ifError(err);
@@ -856,7 +857,7 @@ describe('PutObject: trailer and checksum protocol scenarios', () => {
     makeScenarioTests(() => `http://localhost:8000/${bucket}/${objectKey}`);
 });
 
-describe('UploadPart: trailer and checksum protocol scenarios', () => {
+describeIfChecksums('UploadPart: trailer and checksum protocol scenarios', () => {
     let uploadId2;
 
     before(done => {
@@ -920,7 +921,7 @@ describe('UploadPart: trailer and checksum protocol scenarios', () => {
     });
 });
 
-describe('PutObject: checksum response header per algorithm', () => {
+describeIfChecksums('PutObject: checksum response header per algorithm', () => {
     const url = `http://localhost:8000/${bucket}/${objectKey}`;
     const body = testContent2;
     const sha256Hex = testContent2Sha256Hex;
@@ -999,7 +1000,7 @@ describe('PutObject: checksum response header per algorithm', () => {
     });
 });
 
-describe('PutObject: zero-byte object checksum handling', () => {
+describeIfChecksums('PutObject: zero-byte object checksum handling', () => {
     const zeroBucket = 'checksumzerobytebucket';
     const zeroUrl = `http://localhost:8000/${zeroBucket}/${objectKey}`;
     const emptyBody = Buffer.alloc(0);
@@ -1142,7 +1143,7 @@ describe('PutObject: zero-byte object checksum handling', () => {
     );
 });
 
-describe('PutObject: large body streaming checksums', () => {
+describeIfChecksums('PutObject: large body streaming checksums', () => {
     before(done => {
         makeS3Request({ method: 'PUT', authCredentials, bucket }, err => {
             assert.ifError(err);
@@ -1162,7 +1163,7 @@ describe('PutObject: large body streaming checksums', () => {
     makeLargeBodyTests(() => `http://localhost:8000/${bucket}/${objectKey}`);
 });
 
-describe('UploadPart: large body streaming checksums', () => {
+describeIfChecksums('UploadPart: large body streaming checksums', () => {
     let uploadId3;
 
     before(done => {

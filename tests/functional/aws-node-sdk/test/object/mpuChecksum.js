@@ -9,11 +9,12 @@ const {
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 
 const bucket = `mpu-checksum-test-${Date.now()}`;
 const key = 'test-checksum-key';
 
-describe('CreateMultipartUpload checksum headers', () =>
+describeIfChecksums('CreateMultipartUpload checksum headers', () =>
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
@@ -210,4 +211,5 @@ describe('CreateMultipartUpload checksum headers', () =>
                 }
             });
         });
-    }));
+    }),
+);

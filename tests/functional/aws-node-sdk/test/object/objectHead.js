@@ -26,6 +26,7 @@ const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/valida
 const changeObjectLock = require('../../../../utilities/objectLock-util');
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const { describeIfChecksums } = require('../../lib/utility/test-utils');
 const checkError = require('../../lib/utility/checkError');
 
 const changeLockPromise = promisify(changeObjectLock);
@@ -610,7 +611,7 @@ describe('HEAD object, conditions', () => {
     });
 });
 
-describe('HEAD object checksum mode', () => {
+describeIfChecksums('HEAD object checksum mode', () => {
     withV4(sigCfg => {
         let bucketUtil;
         let s3;
