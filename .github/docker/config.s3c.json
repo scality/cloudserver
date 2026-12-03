@@ -55,7 +55,7 @@
     ],
     "notificationDestinationApi": {
         "bucketd": {
-            "bootstrap": ["localhost:9000"]
+            "bootstrap": ["localhost:9001"]
         }
     },
     "enableVeeamRoute": false,
