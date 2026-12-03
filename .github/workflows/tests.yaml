@@ -727,6 +727,9 @@ jobs:
         run: |-
           set -o pipefail;
           yarn run ft_scripts | tee /tmp/artifacts/${{ matrix.job-name }}/ft_scripts.log
+      - name: Check that the destination records live in the record cluster
+        run: ./check-record-cluster.sh
+        working-directory: .github/docker
       - name: Teardown CI services
         run: docker compose down redis sproxyd metadata-standalone vault cloudserver-sse-before-migration
         working-directory: .github/docker
