@@ -360,7 +360,7 @@ jobs:
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
-        run: docker compose --profile sproxyd --profile mongo up -d
+        run: bash ../scripts/retry.bash docker compose --profile sproxyd --profile mongo up -d
         working-directory: .github/docker
       - name: Run multiple backend test
         run: |-
@@ -395,7 +395,18 @@ jobs:
           source: /tmp/artifacts
         if: always()
 
+  # The functional jobs below run their suites in 2 shards, on 2 runners. Each
+  # shard starts its own server and runs half of the suites, so the job ends in
+  # about 7 minutes instead of 12. Shard 1 runs ft_test_shard1, shard 2 runs
+  # ft_test_shard2: together they run the same tests as ft_test. Both shards
+  # upload coverage with the same Codecov flag, so Codecov merges them.
   mongo-v0-ft-tests:
+    strategy:
+      # One failed shard must not cancel the others, so we can rerun only that shard.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: mongo-v0-ft-tests-shard${{ matrix.shard }}
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -407,7 +418,7 @@ jobs:
       DEFAULT_BUCKET_KEY_FORMAT: v0
       MONGODB_IMAGE: ghcr.io/${{ github.repository }}/ci-mongodb:${{ github.sha }}
       CLOUDSERVER_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-testcoverage
-      JOB_NAME: ${{ github.job }}
+      JOB_NAME: ${{ github.job }}-shard${{ matrix.shard }}
       S3_SERVER_ACCESS_LOGS_MODE: ENABLED
     steps:
       - name: Checkout
@@ -422,13 +433,13 @@ jobs:
           sudo chmod 0777 /logs
           sudo touch /logs/server-access.log && sudo chmod 0666 /logs/server-access.log
       - name: Setup CI services
-        run: docker compose --profile mongo up -d
+        run: bash ../scripts/retry.bash docker compose --profile mongo up -d
         working-directory: .github/docker
       - name: Run functional tests
         run: |-
           set -o pipefail;
           bash wait_for_local_port.bash 8000 40
-          yarn run ft_test | tee /tmp/artifacts/${{ github.job }}/tests.log
+          yarn run ft_test_shard${{ matrix.shard }} | tee /tmp/artifacts/${{ env.JOB_NAME }}/tests.log
         env:
           S3_LOCATION_FILE: tests/locationConfig/locationConfigTests.json
       - name: Cleanup and upload coverage
@@ -436,6 +447,8 @@ jobs:
         with:
           profiles: mongo
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
+          job-name: ${{ env.JOB_NAME }}
+          flags: mongo-v0-ft-tests
         if: always()
       - name: Upload test results to Codecov
         uses: codecov/test-results-action@v1
@@ -455,6 +468,12 @@ jobs:
         if: always()
 
   mongo-v1-ft-tests:
+    strategy:
+      # One failed shard must not cancel the others, so we can rerun only that shard.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: mongo-v1-ft-tests-shard${{ matrix.shard }}
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -468,7 +487,7 @@ jobs:
       METADATA_MAX_CACHED_BUCKETS: 1
       MONGODB_IMAGE: ghcr.io/${{ github.repository }}/ci-mongodb:${{ github.sha }}
       CLOUDSERVER_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-testcoverage
-      JOB_NAME: ${{ github.job }}
+      JOB_NAME: ${{ github.job }}-shard${{ matrix.shard }}
       S3_SERVER_ACCESS_LOGS_MODE: ENABLED
     steps:
       - name: Checkout
@@ -483,14 +502,16 @@ jobs:
           sudo chmod 0777 /logs
           sudo touch /logs/server-access.log && sudo chmod 0666 /logs/server-access.log
       - name: Setup CI services
-        run: docker compose --profile mongo up -d
+        run: bash ../scripts/retry.bash docker compose --profile mongo up -d
         working-directory: .github/docker
       - name: Run functional tests
         run: |-
           set -o pipefail;
           bash wait_for_local_port.bash 8000 40
-          yarn run ft_test | tee /tmp/artifacts/${{ github.job }}/tests.log
-          yarn run ft_mixed_bucket_format_version | tee /tmp/artifacts/${{ github.job }}/mixed-tests.log
+          yarn run ft_test_shard${{ matrix.shard }} | tee /tmp/artifacts/${{ env.JOB_NAME }}/tests.log
+          if [ "${{ matrix.shard }}" = 1 ]; then
+            yarn run ft_mixed_bucket_format_version | tee /tmp/artifacts/${{ env.JOB_NAME }}/mixed-tests.log
+          fi
         env:
           S3_LOCATION_FILE: tests/locationConfig/locationConfigTests.json
       - name: Cleanup and upload coverage
@@ -498,6 +519,8 @@ jobs:
         with:
           profiles: mongo
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
+          job-name: ${{ env.JOB_NAME }}
+          flags: mongo-v1-ft-tests
         if: always()
       - name: Upload test results to Codecov
         uses: codecov/test-results-action@v1
@@ -520,13 +543,23 @@ jobs:
 
   file-ft-tests:
     strategy:
+      # One failed shard must not cancel the others, so we can rerun only that shard.
+      fail-fast: false
       matrix:
         include:
-          - enable-null-compat: ''
+          - shard: 1
+            enable-null-compat: ''
             job-name: file-ft-tests
-          - enable-null-compat: 'true'
+          - shard: 2
+            enable-null-compat: ''
+            job-name: file-ft-tests
+          - shard: 1
+            enable-null-compat: 'true'
             job-name: file-ft-tests-null-compat
-    name: ${{ matrix.job-name }}
+          - shard: 2
+            enable-null-compat: 'true'
+            job-name: file-ft-tests-null-compat
+    name: ${{ matrix.job-name }}-shard${{ matrix.shard }}
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -536,7 +569,7 @@ jobs:
       MONGODB_IMAGE: ghcr.io/${{ github.repository }}/ci-mongodb:${{ github.sha }}
       MPU_TESTING: 'yes'
       ENABLE_NULL_VERSION_COMPAT_MODE: '${{ matrix.enable-null-compat }}'
-      JOB_NAME: ${{ matrix.job-name }}
+      JOB_NAME: ${{ matrix.job-name }}-shard${{ matrix.shard }}
       S3_SERVER_ACCESS_LOGS_MODE: ENABLED
     steps:
       - name: Checkout
@@ -547,7 +580,7 @@ jobs:
         shell: bash
         run: |
           set -exu
-          mkdir -p /tmp/artifacts/${{ matrix.job-name }}/
+          mkdir -p /tmp/artifacts/${{ env.JOB_NAME }}/
       - name: Setup server access logs file and directory
         shell: bash
         run: |
@@ -556,7 +589,7 @@ jobs:
           sudo chmod 0777 /logs
           sudo touch /logs/server-access.log && sudo chmod 0666 /logs/server-access.log
       - name: Setup CI services
-        run: docker compose up -d
+        run: bash ../scripts/retry.bash docker compose up -d
         working-directory: .github/docker
       - name: Run file ft tests
         run: |-
@@ -564,12 +597,12 @@ jobs:
           # the data daemon binds after 8000 and nothing in startup waits for it
           bash wait_for_local_port.bash 9991 120
           bash wait_for_local_port.bash 8000 40
-          yarn run ft_test | tee /tmp/artifacts/${{ matrix.job-name }}/tests.log
+          yarn run ft_test_shard${{ matrix.shard }} | tee /tmp/artifacts/${{ env.JOB_NAME }}/tests.log
       - name: Cleanup and upload coverage
         uses: ./.github/actions/cleanup-and-coverage
         with:
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
-          job-name: ${{ matrix.job-name }}
+          job-name: ${{ env.JOB_NAME }}
           flags: ${{ matrix.job-name }}
         if: always()
       - name: Upload test results to Codecov
@@ -609,7 +642,7 @@ jobs:
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
-        run: docker compose up -d
+        run: bash ../scripts/retry.bash docker compose up -d
         working-directory: .github/docker
       - name: Run checksums-disabled tests
         run: |-
@@ -639,24 +672,49 @@ jobs:
         if: always()
 
   # Configure and run as Integration run S3C tests
+  # Like the jobs above, each variant runs in 2 shards. Shard 1 runs the object
+  # tests, the longest step. Shard 2 runs all the other steps.
   s3c-ft-tests:
     strategy:
+      # One failed shard must not cancel the others, so we can rerun only that shard.
+      fail-fast: false
       matrix:
         include:
-          - vformat: v0
+          - shard: 1
+            vformat: v0
             enable-null-compat: ''
             job-name: s3c-ft-tests-v0
-          - vformat: v0
+          - shard: 2
+            vformat: v0
+            enable-null-compat: ''
+            job-name: s3c-ft-tests-v0
+          - shard: 1
+            vformat: v0
             enable-null-compat: 'true'
             job-name: s3c-ft-tests-v0-null-compat
-          - vformat: v1
+          - shard: 2
+            vformat: v0
+            enable-null-compat: 'true'
+            job-name: s3c-ft-tests-v0-null-compat
+          - shard: 1
+            vformat: v1
             enable-null-compat: ''
             job-name: s3c-ft-tests-v1
-          - vformat: v0
+          - shard: 2
+            vformat: v1
+            enable-null-compat: ''
+            job-name: s3c-ft-tests-v1
+          - shard: 1
+            vformat: v0
             enable-null-compat: ''
             replication-compat: 'true'
             job-name: s3c-ft-tests-v0-replication-compat
-    name: ${{ matrix.job-name }}
+          - shard: 2
+            vformat: v0
+            enable-null-compat: ''
+            replication-compat: 'true'
+            job-name: s3c-ft-tests-v0-replication-compat
+    name: ${{ matrix.job-name }}-shard${{ matrix.shard }}
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -670,7 +728,7 @@ jobs:
       ENABLE_NULL_VERSION_COMPAT_MODE: ${{ matrix.enable-null-compat }}
       COMPOSE_FILE: docker-compose.yaml:docker-compose.sse.yaml
       S3_VERSION_ID_ENCODING_TYPE: hex
-      JOB_NAME: ${{ matrix.job-name }}
+      JOB_NAME: ${{ matrix.job-name }}-shard${{ matrix.shard }}
       S3_END_TO_END: true
       S3_TESTVAL_OWNERCANONICALID: 79a59df900b949e55d96a1e698fbacedfd6e09d98eacf8f8d5218e7cd47ef2be
       S3_SERVER_ACCESS_LOGS_MODE: ENABLED
@@ -689,7 +747,7 @@ jobs:
         shell: bash
         run: |
           set -exu
-          mkdir -p /tmp/artifacts/${{ matrix.job-name }}/
+          mkdir -p /tmp/artifacts/${{ env.JOB_NAME }}/
       - name: Setup server access logs file and directory
         shell: bash
         run: |
@@ -705,7 +763,7 @@ jobs:
           jq '. * { replicationCascadeCompatMode: ${{ matrix.replication-compat || false }} }' \
             .github/docker/config.s3c.json > tests/functional/sse-kms-migration/config.json
       - name: Setup CI services
-        run: docker compose up -d --quiet-pull redis sproxyd metadata-standalone vault cloudserver-sse-before-migration
+        run: bash ../scripts/retry.bash docker compose up -d --quiet-pull redis sproxyd metadata-standalone vault cloudserver-sse-before-migration
         working-directory: .github/docker
       - name: Wait for services to be ready
         run: |-
@@ -721,37 +779,45 @@ jobs:
           echo "S3_CONFIG_FILE=${{ github.workspace }}/tests/functional/sse-kms-migration/config.json" >> $GITHUB_ENV
           echo "S3_LOCATION_FILE=${{ github.workspace }}/tests/locationConfig/locationConfigS3C.json" >> $GITHUB_ENV
       - name: Run cloudserver-object tests
+        if: matrix.shard == 1
         run: |-
           set -o pipefail;
-          yarn run ft_awssdk_objects_misc | tee /tmp/artifacts/${{ matrix.job-name }}/ft_awssdk_objects_misc.log
+          yarn run ft_awssdk_objects_misc | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_awssdk_objects_misc.log
       - name: Run cloudserver-version tests
+        if: matrix.shard == 2
         run: |-
           set -o pipefail;
-          yarn run ft_awssdk_versioning | tee /tmp/artifacts/${{ matrix.job-name }}/ft_awssdk_versioning.log
+          yarn run ft_awssdk_versioning | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_awssdk_versioning.log
       - name: Run cloudserver-bucket tests
+        if: matrix.shard == 2
         run: |-
           set -o pipefail;
-          yarn run ft_awssdk_buckets | tee /tmp/artifacts/${{ matrix.job-name }}/ft_awssdk_buckets.log
+          yarn run ft_awssdk_buckets | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_awssdk_buckets.log
       - name: Run cloudserver-routes (metadata) tests
+        if: matrix.shard == 2
         run: |-
           set -o pipefail;
-          yarn run ft_node_routes | tee /tmp/artifacts/${{ matrix.job-name }}/ft_node_routes.log
+          yarn run ft_node_routes | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_node_routes.log
       - name: Run backbeat route tests
+        if: matrix.shard == 2
         run: |-
           set -o pipefail;
-          yarn run ft_route_backbeat | tee /tmp/artifacts/${{ matrix.job-name }}/ft_route_backbeat.log
+          yarn run ft_route_backbeat | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_route_backbeat.log
       - name: Run backbeat tests
+        if: matrix.shard == 2
         run: |-
           set -o pipefail;
-          yarn run ft_backbeat | tee /tmp/artifacts/${{ matrix.job-name }}/ft_backbeat.log
+          yarn run ft_backbeat | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_backbeat.log
       - name: Run healthchecks tests
+        if: matrix.shard == 2
         run: |-
           set -o pipefail;
-          yarn run ft_healthchecks | tee /tmp/artifacts/${{ matrix.job-name }}/ft_healthchecks.log
+          yarn run ft_healthchecks | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_healthchecks.log
       - name: Run scripts tests
+        if: matrix.shard == 2
         run: |-
           set -o pipefail;
-          yarn run ft_scripts | tee /tmp/artifacts/${{ matrix.job-name }}/ft_scripts.log
+          yarn run ft_scripts | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_scripts.log
       - name: Teardown CI services
         run: docker compose down redis sproxyd metadata-standalone vault cloudserver-sse-before-migration
         working-directory: .github/docker
@@ -759,7 +825,7 @@ jobs:
         uses: ./.github/actions/cleanup-and-coverage
         with:
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
-          job-name: ${{ matrix.job-name }}
+          job-name: ${{ env.JOB_NAME }}
           flags: ${{ matrix.job-name }}
         if: always()
       - name: Upload test results to Codecov
@@ -796,7 +862,7 @@ jobs:
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
-        run: docker compose up -d
+        run: bash ../scripts/retry.bash docker compose up -d
         working-directory: .github/docker
       - name: Run file utapi v2 tests
         run: |-
@@ -852,7 +918,7 @@ jobs:
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
-        run: docker compose --profile mongo up -d
+        run: bash ../scripts/retry.bash docker compose --profile mongo up -d
         working-directory: .github/docker
       - name: Run SUR-related tests
         run: |-
@@ -912,7 +978,7 @@ jobs:
         run: cp -r ./certs /tmp/ssl-kmip
         working-directory: .github/pykmip
       - name: Setup CI services
-        run: docker compose --profile pykmip up -d
+        run: bash ../scripts/retry.bash docker compose --profile pykmip up -d
         working-directory: .github/docker
       - name: Run file KMIP tests
         run: |-
@@ -983,7 +1049,7 @@ jobs:
             > config.json
         working-directory: tests/functional/sse-kms-migration
       - name: Setup CI services
-        run: docker compose up -d --quiet-pull redis pykmip cloudserver-sse-before-migration
+        run: bash ../scripts/retry.bash docker compose up -d --quiet-pull redis pykmip cloudserver-sse-before-migration
         working-directory: .github/docker
       - name: Run file KMIP cluster tests
         shell: bash # for pipefail
@@ -1091,7 +1157,7 @@ jobs:
         run: cp configs/base.json config.json
         working-directory: tests/functional/sse-kms-migration
       - name: Setup CI services (with old cloudserver image before sse migration)
-        run: docker compose up -d --quiet-pull redis vault-sse-before-migration cloudserver-sse-before-migration
+        run: bash ../scripts/retry.bash docker compose up -d --quiet-pull redis vault-sse-before-migration cloudserver-sse-before-migration
         working-directory: .github/docker
         env:
           CLOUDSERVER_IMAGE: ${{ env.CLOUDSERVER_IMAGE_BEFORE_SSE_MIGRATION }}
@@ -1136,7 +1202,7 @@ jobs:
       - name: Replace old cloudserver image with current one
         run: |-
           docker compose down cloudserver-sse-before-migration vault-sse-before-migration
-          docker compose up -d --quiet-pull ${{ matrix.kms.container }} vault-sse-migration cloudserver-sse-migration
+          bash ../scripts/retry.bash docker compose up -d --quiet-pull ${{ matrix.kms.container }} vault-sse-migration cloudserver-sse-migration
         working-directory: .github/docker
         env:
           S3KMS: ${{ matrix.kms.provider }} # S3
