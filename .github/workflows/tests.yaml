@@ -397,12 +397,13 @@ jobs:
 
   # The functional jobs below run their suites in 2 shards, on 2 runners. Each
   # shard starts its own server and runs half of the suites, so the job ends in
-  # about 7 minutes instead of 12. Shard 1 runs ft_test_shard1, shard 2 runs
-  # ft_test_shard2: together they run the same tests as ft_test. Both shards
-  # upload coverage with the same Codecov flag, so Codecov merges them.
+  # about 7 minutes instead of 12 or 13. Shard 1 runs ft_test_shard1, shard 2
+  # runs ft_test_shard2. ft_test is defined as these 2 scripts, so a suite we
+  # add to a shard also runs with ft_test. Both shards upload coverage with the
+  # same Codecov flag, so Codecov merges them. We set fail-fast to false, so one
+  # failed shard doesn't cancel the others and we can rerun only that shard.
   mongo-v0-ft-tests:
     strategy:
-      # One failed shard must not cancel the others, so we can rerun only that shard.
       fail-fast: false
       matrix:
         shard: [1, 2]
@@ -469,7 +470,6 @@ jobs:
 
   mongo-v1-ft-tests:
     strategy:
-      # One failed shard must not cancel the others, so we can rerun only that shard.
       fail-fast: false
       matrix:
         shard: [1, 2]
@@ -543,23 +543,15 @@ jobs:
 
   file-ft-tests:
     strategy:
-      # One failed shard must not cancel the others, so we can rerun only that shard.
       fail-fast: false
       matrix:
-        include:
-          - shard: 1
+        variant:
+          - job-name: file-ft-tests
             enable-null-compat: ''
-            job-name: file-ft-tests
-          - shard: 2
-            enable-null-compat: ''
-            job-name: file-ft-tests
-          - shard: 1
+          - job-name: file-ft-tests-null-compat
             enable-null-compat: 'true'
-            job-name: file-ft-tests-null-compat
-          - shard: 2
-            enable-null-compat: 'true'
-            job-name: file-ft-tests-null-compat
-    name: ${{ matrix.job-name }}-shard${{ matrix.shard }}
+        shard: [1, 2]
+    name: ${{ matrix.variant.job-name }}-shard${{ matrix.shard }}
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -568,8 +560,8 @@ jobs:
       CLOUDSERVER_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-testcoverage
       MONGODB_IMAGE: ghcr.io/${{ github.repository }}/ci-mongodb:${{ github.sha }}
       MPU_TESTING: 'yes'
-      ENABLE_NULL_VERSION_COMPAT_MODE: '${{ matrix.enable-null-compat }}'
-      JOB_NAME: ${{ matrix.job-name }}-shard${{ matrix.shard }}
+      ENABLE_NULL_VERSION_COMPAT_MODE: '${{ matrix.variant.enable-null-compat }}'
+      JOB_NAME: ${{ matrix.variant.job-name }}-shard${{ matrix.shard }}
       S3_SERVER_ACCESS_LOGS_MODE: ENABLED
     steps:
       - name: Checkout
@@ -603,14 +595,14 @@ jobs:
         with:
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
           job-name: ${{ env.JOB_NAME }}
-          flags: ${{ matrix.job-name }}
+          flags: ${{ matrix.variant.job-name }}
         if: always()
       - name: Upload test results to Codecov
         uses: codecov/test-results-action@v1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: '**/junit/*junit*.xml'
-          flags: ${{ matrix.job-name }}
+          flags: ${{ matrix.variant.job-name }}
         if: always() && !cancelled()
       - name: Upload logs to artifacts
         uses: scality/action-artifacts@v4
@@ -676,45 +668,24 @@ jobs:
   # tests, the longest step. Shard 2 runs all the other steps.
   s3c-ft-tests:
     strategy:
-      # One failed shard must not cancel the others, so we can rerun only that shard.
       fail-fast: false
       matrix:
-        include:
-          - shard: 1
+        variant:
+          - job-name: s3c-ft-tests-v0
             vformat: v0
             enable-null-compat: ''
-            job-name: s3c-ft-tests-v0
-          - shard: 2
-            vformat: v0
-            enable-null-compat: ''
-            job-name: s3c-ft-tests-v0
-          - shard: 1
+          - job-name: s3c-ft-tests-v0-null-compat
             vformat: v0
             enable-null-compat: 'true'
-            job-name: s3c-ft-tests-v0-null-compat
-          - shard: 2
-            vformat: v0
-            enable-null-compat: 'true'
-            job-name: s3c-ft-tests-v0-null-compat
-          - shard: 1
+          - job-name: s3c-ft-tests-v1
             vformat: v1
             enable-null-compat: ''
-            job-name: s3c-ft-tests-v1
-          - shard: 2
-            vformat: v1
-            enable-null-compat: ''
-            job-name: s3c-ft-tests-v1
-          - shard: 1
+          - job-name: s3c-ft-tests-v0-replication-compat
             vformat: v0
             enable-null-compat: ''
             replication-compat: 'true'
-            job-name: s3c-ft-tests-v0-replication-compat
-          - shard: 2
-            vformat: v0
-            enable-null-compat: ''
-            replication-compat: 'true'
-            job-name: s3c-ft-tests-v0-replication-compat
-    name: ${{ matrix.job-name }}-shard${{ matrix.shard }}
+        shard: [1, 2]
+    name: ${{ matrix.variant.job-name }}-shard${{ matrix.shard }}
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -724,11 +695,11 @@ jobs:
       S3VAULT: scality
       CLOUDSERVER_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-testcoverage
       MPU_TESTING: 'yes'
-      DEFAULT_BUCKET_KEY_FORMAT: ${{ matrix.vformat }}
-      ENABLE_NULL_VERSION_COMPAT_MODE: ${{ matrix.enable-null-compat }}
+      DEFAULT_BUCKET_KEY_FORMAT: ${{ matrix.variant.vformat }}
+      ENABLE_NULL_VERSION_COMPAT_MODE: ${{ matrix.variant.enable-null-compat }}
       COMPOSE_FILE: docker-compose.yaml:docker-compose.sse.yaml
       S3_VERSION_ID_ENCODING_TYPE: hex
-      JOB_NAME: ${{ matrix.job-name }}-shard${{ matrix.shard }}
+      JOB_NAME: ${{ matrix.variant.job-name }}-shard${{ matrix.shard }}
       S3_END_TO_END: true
       S3_TESTVAL_OWNERCANONICALID: 79a59df900b949e55d96a1e698fbacedfd6e09d98eacf8f8d5218e7cd47ef2be
       S3_SERVER_ACCESS_LOGS_MODE: ENABLED
@@ -757,10 +728,10 @@ jobs:
           sudo touch /logs/server-access.log && sudo chmod 0666 /logs/server-access.log
       - name: Modify md-config.json for vformat
         run: |
-          sed -i 's/\("METADATA_NEW_BUCKETS_VFORMAT":\s*\)"[^"]*"/\1"${{ matrix.vformat }}"/' .github/docker/md-config.json
+          sed -i 's/\("METADATA_NEW_BUCKETS_VFORMAT":\s*\)"[^"]*"/\1"${{ matrix.variant.vformat }}"/' .github/docker/md-config.json
       - name: Copy S3C config
         run: |
-          jq '. * { replicationCascadeCompatMode: ${{ matrix.replication-compat || false }} }' \
+          jq '. * { replicationCascadeCompatMode: ${{ matrix.variant.replication-compat || false }} }' \
             .github/docker/config.s3c.json > tests/functional/sse-kms-migration/config.json
       - name: Setup CI services
         run: bash ../scripts/retry.bash docker compose up -d --quiet-pull redis sproxyd metadata-standalone vault cloudserver-sse-before-migration
@@ -826,14 +797,14 @@ jobs:
         with:
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
           job-name: ${{ env.JOB_NAME }}
-          flags: ${{ matrix.job-name }}
+          flags: ${{ matrix.variant.job-name }}
         if: always()
       - name: Upload test results to Codecov
         uses: codecov/test-results-action@v1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: '**/junit/*junit*.xml'
-          flags: ${{ matrix.job-name }}
+          flags: ${{ matrix.variant.job-name }}
         if: always() && !cancelled()
       - name: Upload logs to artifacts
         uses: scality/action-artifacts@v4
