@@ -252,5 +252,23 @@ describe('putObjectRetention API', () => {
                 });
             },
         );
+
+        it('should not change the retention of an object in a pull replication sink', done => {
+            metadata.getBucket(bucketName, log, (err, bucket) => {
+                assert.ifError(err);
+                bucket.setPullReplicationSinks({ 'dr-1': {} });
+                metadata.updateBucket(bucketName, bucket, log, err => {
+                    assert.ifError(err);
+                    objectPutRetention(authInfo, putObjRetRequestGovernance, log, err => {
+                        assert.strictEqual(err?.message, 'InvalidBucketState');
+                        return metadata.getObjectMD(bucketName, objectName, {}, log, (err, objMD) => {
+                            assert.ifError(err);
+                            assert.strictEqual(objMD.retentionMode, undefined);
+                            return done();
+                        });
+                    });
+                });
+            });
+        });
     });
 });
