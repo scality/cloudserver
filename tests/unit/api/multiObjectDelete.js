@@ -8,10 +8,13 @@ const {
     initializeMultiObjectDeleteWithBatchingSupport,
 } = require('../../../lib/api/multiObjectDelete');
 const multiObjectDelete = require('../../../lib/api/multiObjectDelete');
-const { cleanup, DummyRequestLogger, makeAuthInfo } = require('../helpers');
+const { cleanup, DummyRequestLogger, makeAuthInfo, versioningTestUtils } = require('../helpers');
 const DummyRequest = require('../DummyRequest');
 const { bucketPut } = require('../../../lib/api/bucketPut');
 const bucketPutPolicy = require('../../../lib/api/bucketPutPolicy');
+const bucketPutACL = require('../../../lib/api/bucketPutACL');
+const bucketPutVersioning = require('../../../lib/api/bucketPutVersioning');
+const constants = require('../../../constants');
 const metadataWrapper = require('../../../lib/metadata/wrapper');
 const objectPut = require('../../../lib/api/objectPut');
 const { config } = require('../../../lib/Config');
@@ -566,9 +569,30 @@ describe('multiObjectDelete per-key authorization results', () => {
     // IAM user within the bucket owner account, so that the request
     // goes through the checkPolicies path
     const userAuthInfo = makeAuthInfo(canonicalID, 'testuser');
+    // requesters that do not go through Vault
+    const altAccountAuthInfo = makeAuthInfo('accessKey2');
+    const publicAuthInfo = makeAuthInfo(constants.publicId);
+    // the same requesters, with a bucket ACL that lets them delete
+    const requestersWithAcl = [
+        {
+            requester: 'a cross-account root with a bucket WRITE grant',
+            requesterAuthInfo: altAccountAuthInfo,
+            aclHeaders: { 'x-amz-grant-write': `id=${altAccountAuthInfo.getCanonicalID()}` },
+        },
+        {
+            requester: 'an anonymous requester on a public-read-write bucket',
+            requesterAuthInfo: publicAuthInfo,
+            aclHeaders: { 'x-amz-acl': 'public-read-write' },
+        },
+    ];
 
+    // keys are either a key name or { key, versionId }
     function makeDeleteRequest(keys) {
-        const post = `<Delete>${keys.map(key => `<Object><Key>${key}</Key></Object>`).join('')}</Delete>`;
+        const objects = keys.map(entry => {
+            const { key, versionId } = typeof entry === 'string' ? { key: entry } : entry;
+            return `<Object><Key>${key}</Key>${versionId ? `<VersionId>${versionId}</VersionId>` : ''}</Object>`;
+        });
+        const post = `<Delete>${objects.join('')}</Delete>`;
         return new DummyRequest({
             bucketName,
             namespace,
@@ -596,6 +620,30 @@ describe('multiObjectDelete per-key authorization results', () => {
             postBody,
         );
         return objectPut(authInfo, putRequest, undefined, log, cb);
+    }
+
+    function putBucketPolicy(statement, cb) {
+        const putPolicyRequest = new DummyRequest({
+            bucketName,
+            namespace,
+            headers: { host: `${bucketName}.s3.amazonaws.com` },
+            url: '/',
+            socket: {},
+            post: JSON.stringify({ Version: '2012-10-17', Statement: [statement] }),
+        });
+        return bucketPutPolicy(authInfo, putPolicyRequest, log, cb);
+    }
+
+    function putBucketACL(aclHeaders, cb) {
+        const putACLRequest = {
+            bucketName,
+            namespace,
+            headers: { host: `${bucketName}.s3.amazonaws.com`, ...aclHeaders },
+            url: '/?acl',
+            query: { acl: '' },
+            actionImplicitDenies: false,
+        };
+        return bucketPutACL(authInfo, putACLRequest, log, cb);
     }
 
     beforeEach(done => {
@@ -662,27 +710,17 @@ describe('multiObjectDelete per-key authorization results', () => {
     });
 
     describe('with a bucket policy denying the deletion of allow/protected/*', () => {
-        beforeEach(done => {
-            const putPolicyRequest = new DummyRequest({
-                bucketName,
-                namespace,
-                headers: { host: `${bucketName}.s3.amazonaws.com` },
-                url: '/',
-                socket: {},
-                post: JSON.stringify({
-                    Version: '2012-10-17',
-                    Statement: [
-                        {
-                            Effect: 'Deny',
-                            Principal: '*',
-                            Action: 's3:DeleteObject',
-                            Resource: `arn:aws:s3:::${bucketName}/allow/protected/*`,
-                        },
-                    ],
-                }),
-            });
-            bucketPutPolicy(authInfo, putPolicyRequest, log, done);
-        });
+        beforeEach(done =>
+            putBucketPolicy(
+                {
+                    Effect: 'Deny',
+                    Principal: '*',
+                    Action: 's3:DeleteObject',
+                    Resource: `arn:aws:s3:::${bucketName}/allow/protected/*`,
+                },
+                done,
+            ),
+        );
 
         it('should deny a key matched by the bucket policy and delete the others', done => {
             putObject('allow/protected/p', () =>
@@ -708,6 +746,105 @@ describe('multiObjectDelete per-key authorization results', () => {
                     assert.match(xml, /<Error><Key>allow\/protected\/q<\/Key><Code>AccessDenied<\/Code>/);
                     assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/protected/q'), true);
                     done();
+                });
+            });
+        });
+
+        requestersWithAcl.forEach(({ requester, requesterAuthInfo, aclHeaders }) => {
+            it(`should deny a key matched by the bucket policy and delete the others for ${requester}`, done => {
+                putBucketACL(aclHeaders, err => {
+                    assert.ifError(err);
+                    putObject('allow/protected/r', () =>
+                        putObject('allow/r', () => {
+                            const request = makeDeleteRequest(['allow/protected/r', 'allow/r']);
+                            multiObjectDelete.multiObjectDelete(requesterAuthInfo, request, log, (err, xml) => {
+                                assert.strictEqual(err, null);
+                                assert.match(xml, /<Error><Key>allow\/protected\/r<\/Key><Code>AccessDenied<\/Code>/);
+                                assert.match(xml, /<Deleted><Key>allow\/r<\/Key><\/Deleted>/);
+                                assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/protected/r'), true);
+                                assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/r'), false);
+                                done();
+                            });
+                        }),
+                    );
+                });
+            });
+        });
+    });
+
+    describe('with a bucket policy allowing the deletion of allow/shared/*', () => {
+        beforeEach(done =>
+            putBucketPolicy(
+                {
+                    Effect: 'Allow',
+                    Principal: '*',
+                    Action: 's3:DeleteObject',
+                    Resource: `arn:aws:s3:::${bucketName}/allow/shared/*`,
+                },
+                done,
+            ),
+        );
+
+        [
+            { requester: 'a cross-account root', requesterAuthInfo: altAccountAuthInfo },
+            { requester: 'an anonymous requester', requesterAuthInfo: publicAuthInfo },
+        ].forEach(({ requester, requesterAuthInfo }) => {
+            it(`should delete a key allowed by the bucket policy and deny the others for ${requester}`, done => {
+                putObject('allow/shared/s', () =>
+                    putObject('allow/s', () => {
+                        const request = makeDeleteRequest(['allow/shared/s', 'allow/s']);
+                        multiObjectDelete.multiObjectDelete(requesterAuthInfo, request, log, (err, xml) => {
+                            assert.strictEqual(err, null);
+                            assert.match(xml, /<Deleted><Key>allow\/shared\/s<\/Key><\/Deleted>/);
+                            assert.match(xml, /<Error><Key>allow\/s<\/Key><Code>AccessDenied<\/Code>/);
+                            assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/shared/s'), false);
+                            assert.strictEqual(metadata.keyMaps.get(bucketName).has('allow/s'), true);
+                            done();
+                        });
+                    }),
+                );
+            });
+        });
+    });
+
+    describe('with versioning and a bucket policy denying the deletion of versions', () => {
+        beforeEach(done =>
+            bucketPutVersioning(
+                authInfo,
+                versioningTestUtils.createBucketPutVersioningReq(bucketName, 'Enabled'),
+                log,
+                err => {
+                    assert.ifError(err);
+                    putBucketPolicy(
+                        {
+                            Effect: 'Deny',
+                            Principal: '*',
+                            Action: 's3:DeleteObjectVersion',
+                            Resource: `arn:aws:s3:::${bucketName}/*`,
+                        },
+                        done,
+                    );
+                },
+            ),
+        );
+
+        requestersWithAcl.forEach(({ requester, requesterAuthInfo, aclHeaders }) => {
+            it(`should deny the deletion of a version and delete the others for ${requester}`, done => {
+                putBucketACL(aclHeaders, err => {
+                    assert.ifError(err);
+                    putObject('allow/v', (err, resHeaders) => {
+                        assert.ifError(err);
+                        const versionId = resHeaders['x-amz-version-id'];
+                        putObject('allow/w', () => {
+                            const request = makeDeleteRequest([{ key: 'allow/v', versionId }, 'allow/w']);
+                            multiObjectDelete.multiObjectDelete(requesterAuthInfo, request, log, (err, xml) => {
+                                assert.strictEqual(err, null);
+                                assert.match(xml, /<Error><Key>allow\/v<\/Key><Code>AccessDenied<\/Code><VersionId>/);
+                                assert.match(xml, /<Deleted><Key>allow\/w<\/Key>/);
+                                done();
+                            });
+                        });
+                    });
                 });
             });
         });
