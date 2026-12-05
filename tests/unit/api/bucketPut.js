@@ -341,6 +341,29 @@ describe('bucketPut API', () => {
         });
     });
 
+    it('should pick up a rest endpoint configured with uppercase for a lowercase host', done => {
+        const bucketName = 'uppercase-endpoint-bucket-name';
+        const newLocation = 'scality-us-west-1';
+
+        const req = Object.assign({}, testRequest, {
+            parsedHost: 'uppercase.defined.rest.endpoint',
+            bucketName,
+        });
+
+        const newRestEndpoints = Object.assign({}, config.restEndpoints);
+        newRestEndpoints['Uppercase.Defined.Rest.Endpoint'] = newLocation;
+        config.setRestEndpoints(newRestEndpoints);
+
+        bucketPut(authInfo, req, log, err => {
+            assert.deepStrictEqual(err, null);
+            metadata.getBucket(bucketName, log, (err, bucketInfo) => {
+                assert.deepStrictEqual(err, null);
+                assert.deepStrictEqual(newLocation, bucketInfo.getLocationConstraint());
+                done();
+            });
+        });
+    });
+
     it('should deny put bucket to cold storage', done => {
         const bucketName = 'cold-bucket-name';
         const newRestEndpoint = LOCATION_NAME_DMF;
