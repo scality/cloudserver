@@ -37,8 +37,7 @@ const initiateRequest = {
 const eastLocation = 'us-east-1';
 const westLocation = 'scality-internal-file';
 
-function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint,
-    callback) {
+function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint, callback) {
     config.locationConstraints['us-east-1'].legacyAwsBehavior = usEastSetting;
     let uploadId;
     const post =
@@ -154,8 +153,7 @@ describe('Multipart Delete API', () => {
         _createAndAbortMpu(true, false, eastLocation, (err, uploadId) => {
             assert.ifError(err);
             assert.strictEqual(spy.calledOnce, true);
-            assert.strictEqual(
-                spy.calledOnceWith(bucketName, objectKey, uploadId), true);
+            assert.strictEqual(spy.calledOnceWith(bucketName, objectKey, uploadId), true);
             done();
         });
     });
