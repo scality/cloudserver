@@ -1,9 +1,11 @@
 const assert = require('assert');
 const async = require('async');
 const { parseString } = require('xml2js');
+const sinon = require('sinon');
 
 const { cleanup, DummyRequestLogger } = require('../helpers');
 const { config } = require('../../../lib/Config');
+const services = require('../../../lib/services');
 const DummyRequest = require('../DummyRequest');
 const { bucketPut } = require('../../../lib/api/bucketPut');
 const initiateMultipartUpload = require('../../../lib/api/initiateMultipartUpload');
@@ -35,8 +37,10 @@ const initiateRequest = {
 const eastLocation = 'us-east-1';
 const westLocation = 'scality-internal-file';
 
-function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint, callback) {
+function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint,
+    callback) {
     config.locationConstraints['us-east-1'].legacyAwsBehavior = usEastSetting;
+    let uploadId;
     const post =
         '<?xml version="1.0" encoding="UTF-8"?>' +
         '<CreateBucketConfiguration ' +
@@ -90,7 +94,7 @@ function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint, cal
                 }),
             (deleteMpuRequest, next) => multipartDelete(authInfo, deleteMpuRequest, log, next),
         ],
-        callback,
+        err => callback(err, uploadId),
     );
 }
 
@@ -143,4 +147,15 @@ describe('Multipart Delete API', () => {
             });
         },
     );
+
+    it('should send a PUT to bucketd with `isAbort` and `replayId`', done => {
+        const spy = sinon.spy(services, 'sendAbortMPUPut');
+        _createAndAbortMpu(true, false, eastLocation, (err, uploadId) => {
+            assert.ifError(err);
+            assert.strictEqual(spy.calledOnce, true);
+            assert.strictEqual(
+                spy.calledOnceWith(bucketName, objectKey, uploadId), true);
+            done();
+        });
+    });
 });
