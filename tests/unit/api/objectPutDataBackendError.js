@@ -41,7 +41,7 @@ async function signedPutRequest(port, key, contentLength) {
             port,
             path: `/${bucketName}/${key}`,
             headers: {
-                host: `127.0.0.1:${port}`,
+                'host': `127.0.0.1:${port}`,
                 'content-length': String(contentLength),
                 'x-amz-content-sha256': 'UNSIGNED-PAYLOAD',
             },
