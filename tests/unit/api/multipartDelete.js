@@ -1,9 +1,13 @@
 const assert = require('assert');
 const async = require('async');
 const { parseString } = require('xml2js');
+const sinon = require('sinon');
+const { errors } = require('@scality/arsenal');
 
 const { cleanup, DummyRequestLogger } = require('../helpers');
 const { config } = require('../../../lib/Config');
+const metadata = require('../../../lib/metadata/wrapper');
+const { data } = require('../../../lib/data/wrapper');
 const DummyRequest = require('../DummyRequest');
 const { bucketPut } = require('../../../lib/api/bucketPut');
 const initiateMultipartUpload = require('../../../lib/api/initiateMultipartUpload');
@@ -36,6 +40,7 @@ const eastLocation = 'us-east-1';
 const westLocation = 'scality-internal-file';
 
 function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint, callback) {
+    let uploadId;
     config.locationConstraints['us-east-1'].legacyAwsBehavior = usEastSetting;
     const post =
         '<?xml version="1.0" encoding="UTF-8"?>' +
@@ -52,7 +57,7 @@ function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint, cal
             (json, next) => {
                 // use uploadId parsed from initiateMpu request to construct
                 // uploadPart and deleteMpu requests
-                const uploadId = json.InitiateMultipartUploadResult.UploadId[0];
+                uploadId = json.InitiateMultipartUploadResult.UploadId[0];
                 const partBody = Buffer.from('I am a part\n', 'utf8');
                 const partRequest = new DummyRequest(
                     {
@@ -90,7 +95,7 @@ function _createAndAbortMpu(usEastSetting, fakeUploadID, locationConstraint, cal
                 }),
             (deleteMpuRequest, next) => multipartDelete(authInfo, deleteMpuRequest, log, next),
         ],
-        callback,
+        err => callback(err, uploadId),
     );
 }
 
@@ -102,6 +107,7 @@ describe('Multipart Delete API', () => {
         // set back to original
         config.locationConstraints['us-east-1'].legacyAwsBehavior = true;
         cleanup();
+        sinon.restore();
     });
 
     it('should not return error if mpu exists with uploadId and at least one part', done => {
@@ -143,4 +149,24 @@ describe('Multipart Delete API', () => {
             });
         },
     );
+
+    it('should notify metadata of the abort with bucket, key and uploadId', done => {
+        const spy = sinon.spy(metadata, 'abortMPU');
+        _createAndAbortMpu(true, false, eastLocation, (err, uploadId) => {
+            assert.ifError(err);
+            assert(spy.calledOnce);
+            assert(spy.calledWith(bucketName, objectKey, uploadId));
+            done();
+        });
+    });
+
+    it('should fail the abort before aborting data if metadata abortMPU returns an error', done => {
+        sinon.stub(metadata, 'abortMPU').callsFake((bucket, key, id, log, cb) => cb(errors.InternalError));
+        const dataAbortSpy = sinon.spy(data, 'abortMPU');
+        _createAndAbortMpu(true, false, eastLocation, err => {
+            assert(err && err.is.InternalError, `Expected InternalError, got ${err}`);
+            assert(dataAbortSpy.notCalled);
+            done();
+        });
+    });
 });
