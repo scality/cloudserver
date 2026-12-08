@@ -1314,54 +1314,7 @@
   resolved "https://registry.yarnpkg.com/@protobufjs/utf8/-/utf8-1.1.2.tgz#78d476333d85d5b1c792e257bca74ba080da49a4"
   integrity sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==
 
-"@scality/arsenal@^8.6.0-0":
-  version "8.6.7"
-  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.7.tgz#35eeba6032230d88f7047e1c26f4f9da8bb46cdb"
-  integrity sha512-/N/l2Qov/QxIAW1UzizBKiy+UnyxUlSyc7O55okDHLzAIfHLuuvgJgHjxkAQsn1J7eU7tuA4MeeK9vosAcRCGw==
-  dependencies:
-    "@aws-sdk/client-kms" "^3.975.0"
-    "@aws-sdk/client-s3" "^3.975.0"
-    "@aws-sdk/credential-providers" "^3.975.0"
-    "@aws-sdk/lib-storage" "^3.975.0"
-    "@azure/identity" "^4.13.0"
-    "@azure/storage-blob" "^12.31.0"
-    "@js-sdsl/ordered-set" "^4.4.2"
-    "@opentelemetry/api" "^1.9.1"
-    "@opentelemetry/exporter-trace-otlp-http" "^0.223.0"
-    "@opentelemetry/resources" "^2.12.0"
-    "@opentelemetry/sdk-node" "^0.223.0"
-    "@opentelemetry/sdk-trace-base" "^2.12.0"
-    "@scality/hdclient" "^1.3.2"
-    "@smithy/node-http-handler" "^4.4.0"
-    "@smithy/protocol-http" "^5.3.5"
-    JSONStream "^1.3.5"
-    agentkeepalive "^4.6.0"
-    ajv "6.15.0"
-    async "~2.6.4"
-    base-x "3.0.11"
-    base62 "^2.0.2"
-    classic-level "^3.0.0"
-    debug "^4.4.3"
-    fcntl "github:scality/node-fcntl#0.3.1"
-    httpagent scality/httpagent#1.1.1
-    https-proxy-agent "^7.0.6"
-    ioredis "^5.8.1"
-    ipaddr.js "^2.2.0"
-    joi "^18.0.1"
-    mongodb "^6.20.0"
-    prom-client "^15.1.3"
-    simple-glob "^0.2.0"
-    socket.io "^4.8.0"
-    socket.io-client "^4.8.0"
-    sproxydclient "github:scality/sproxydclient#8.2.3"
-    utf8 "^3.0.0"
-    uuid "^11.1.0"
-    werelogs scality/werelogs#8.2.5
-    xml2js "^0.6.2"
-  optionalDependencies:
-    ioctl "^2.0.2"
-
-"@scality/arsenal@^8.6.8":
+"@scality/arsenal@^8.6.0", "@scality/arsenal@^8.7.6":
   version "8.7.6"
   resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.7.6.tgz#e8798f42562f4cb55c38200f5aeaeb596c01c579"
   integrity sha512-SMdEcY4Ehi+bia2vZTFzix0Ff5DvUsvQlJVWWgW4+R6ZhHPlFy1HDUvoWFqdf/mVmfC9lryr7tnA+JjboIyXDA==
@@ -4058,7 +4011,7 @@ http2-wrapper@^1.0.0-beta.5.2:
   dependencies:
     agentkeepalive "^4.5.0"
 
-"httpagent@git+https://github.com/scality/httpagent#1.1.1", "httpagent@github:scality/httpagent#1.1.1", httpagent@scality/httpagent#1.1.1:
+"httpagent@git+https://github.com/scality/httpagent#1.1.1", "httpagent@github:scality/httpagent#1.1.1":
   version "1.1.1"
   resolved "https://codeload.github.com/scality/httpagent/tar.gz/7c6ef8be1cd89b56651f4a922ea5c92d7673ee2e"
   dependencies:

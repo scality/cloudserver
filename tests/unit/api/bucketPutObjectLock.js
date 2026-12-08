@@ -73,5 +73,23 @@ describe('putBucketObjectLock API', () => {
                 });
             });
         });
+
+        it('should not change the object lock config of a pull replication sink', done => {
+            metadata.getBucket(bucketName, log, (err, bucket) => {
+                assert.ifError(err);
+                bucket.setPullReplicationSinks({ 'dr-1': {} });
+                metadata.updateBucket(bucketName, bucket, log, err => {
+                    assert.ifError(err);
+                    bucketPutObjectLock(authInfo, putObjLockRequest, log, err => {
+                        assert.strictEqual(err?.message, 'InvalidBucketState');
+                        return metadata.getBucket(bucketName, log, (err, bucket) => {
+                            assert.ifError(err);
+                            assert.strictEqual(bucket.getObjectLockConfiguration(), undefined);
+                            return done();
+                        });
+                    });
+                });
+            });
+        });
     });
 });
