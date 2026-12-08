@@ -54,6 +54,7 @@
         }
     ],
     "notificationDestinationApi": {
+        "serviceUserArn": "arn:aws:iam::123456789012:user/bnaas-record-reader",
         "bucketd": {
             "bootstrap": ["localhost:9000"]
         }
