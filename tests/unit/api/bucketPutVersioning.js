@@ -46,6 +46,21 @@ function _getPutBucketRequest(xml) {
     return request;
 }
 
+function _setPullReplicationMarkers(sources, sinks, cb) {
+    metadata.getBucket(bucketName, log, (err, bucket) => {
+        if (err) {
+            return cb(err);
+        }
+        if (sources) {
+            bucket.setPullReplicationSources(sources);
+        }
+        if (sinks) {
+            bucket.setPullReplicationSinks(sinks);
+        }
+        return metadata.updateBucket(bucketName, bucket, log, cb);
+    });
+}
+
 function _putVersioningRequest(xml) {
     const request = {
         bucketName,
@@ -118,6 +133,59 @@ describe('bucketPutVersioning API', () => {
                 done,
             );
         });
+
+        const pullReplicationTests = [
+            {
+                msg: 'should not suspend versioning on a pull replication source',
+                sources: { 'dr-1': {} },
+                input: xmlSuspendVersioning,
+                error: true,
+            },
+            {
+                msg: 'should not enable versioning on a pull replication source',
+                sources: { 'dr-1': {} },
+                input: xmlEnableVersioning,
+                error: true,
+            },
+            {
+                msg: 'should not suspend versioning on a pull replication sink',
+                sinks: { 'dr-1': {} },
+                input: xmlSuspendVersioning,
+                error: true,
+            },
+            {
+                msg: 'should not enable versioning on a pull replication sink',
+                sinks: { 'dr-1': {} },
+                input: xmlEnableVersioning,
+                error: true,
+            },
+        ];
+        pullReplicationTests.forEach(test =>
+            it(test.msg, done => {
+                async.series(
+                    [
+                        next => bucketPutVersioning(authInfo, _putVersioningRequest(xmlEnableVersioning), log, next),
+                        next => _setPullReplicationMarkers(test.sources, test.sinks, next),
+                        next =>
+                            bucketPutVersioning(authInfo, _putVersioningRequest(test.input), log, err => {
+                                if (test.error) {
+                                    assert.strictEqual(err?.message, 'InvalidBucketState');
+                                } else {
+                                    assert.ifError(err);
+                                }
+                                next();
+                            }),
+                        next =>
+                            metadata.getBucket(bucketName, log, (err, bucket) => {
+                                assert.ifError(err);
+                                assert.strictEqual(bucket.getVersioningConfiguration().Status, 'Enabled');
+                                next();
+                            }),
+                    ],
+                    done,
+                );
+            }),
+        );
     });
 
     describe('with version disabled location constraint', () => {
