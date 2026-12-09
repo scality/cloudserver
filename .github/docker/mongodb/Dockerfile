@@ -1,4 +1,4 @@
-FROM mongo:5.0.21
+FROM mongo:8.0.40
 
 ENV USER=scality \
     HOME_DIR=/home/scality \
@@ -8,6 +8,7 @@ ENV USER=scality \
 # Set up directories and permissions
 RUN mkdir -p /data/db /data/configdb && chown -R mongodb:mongodb /data/db /data/configdb; \
     mkdir /logs; \
+    userdel -r ubuntu; \
     adduser --uid 1000 --disabled-password --gecos --quiet --shell /bin/bash scality
 
 # Set up environment variables and directories for scality user
