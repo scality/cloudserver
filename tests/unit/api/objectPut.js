@@ -2,7 +2,7 @@ const assert = require('assert');
 const async = require('async');
 const crypto = require('crypto');
 const moment = require('moment');
-const { s3middleware, storage, versioning } = require('@scality/arsenal');
+const { errors, s3middleware, storage, versioning } = require('@scality/arsenal');
 const sinon = require('sinon');
 
 const { bucketPut } = require('../../../lib/api/bucketPut');
@@ -21,6 +21,7 @@ const { lastModifiedHeader, maximumAllowedUploadSize, objectLocationConstraintHe
 const mpuUtils = require('../utils/mpuUtils');
 const { fakeMetadataArchive } = require('../../functional/aws-node-sdk/test/utils/init');
 const { config } = require('../../../lib/Config');
+const inMemoryKms = require('../../../lib/kms/in_memory/backend').backend;
 
 const { LOCATION_NAME_CRR } = require('../../constants');
 
@@ -148,6 +149,32 @@ describe('objectPut API', () => {
         bucketPut(authInfo, testPutBucketRequest, log, () => {
             objectPut(authInfo, testPutObjectRequest, undefined, log, err => {
                 assert.strictEqual(err.is.EntityTooLarge, true);
+                done();
+            });
+        });
+    });
+
+    it('should return the KMS error when the KMS fails to create the bucket key', done => {
+        sinon.stub(inMemoryKms, 'createBucketKey').callsFake((bucket, log, cb) => cb(errors.InternalError));
+        testPutObjectRequest.headers['x-amz-server-side-encryption'] = 'aws:kms';
+        bucketPut(authInfo, testPutBucketRequest, log, () => {
+            objectPut(authInfo, testPutObjectRequest, undefined, log, err => {
+                assert.strictEqual(err.message, 'InternalError');
+                done();
+            });
+        });
+    });
+
+    it('should return the error of invalid encryption headers', done => {
+        testPutObjectRequest.headers['x-amz-server-side-encryption'] = 'AES256';
+        testPutObjectRequest.headers['x-amz-server-side-encryption-aws-kms-key-id'] = 'some-key-id';
+        bucketPut(authInfo, testPutBucketRequest, log, () => {
+            objectPut(authInfo, testPutObjectRequest, undefined, log, err => {
+                assert.strictEqual(err.message, 'InvalidArgument');
+                assert.strictEqual(
+                    err.description,
+                    'a KMSMasterKeyID is not applicable if the default sse algorithm is not aws:kms',
+                );
                 done();
             });
         });
