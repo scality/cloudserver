@@ -2246,7 +2246,7 @@ describe('objectCopy self-copy with SSE', () => {
             locationsAfter.forEach(loc => {
                 if (encrypted) {
                     assert(loc.cipheredDataKey, 'new data location must be encrypted');
-                    assert.notDeepStrictEqual(ds[loc.key].value, plaintext);
+                    assert.notDeepStrictEqual(ds[loc.key].value, expectedBody);
                 } else {
                     assert.strictEqual(loc.cipheredDataKey, undefined);
                 }
@@ -2254,7 +2254,9 @@ describe('objectCopy self-copy with SSE', () => {
             locationsBefore.forEach(loc => assert.strictEqual(ds[loc.key], undefined));
             return getBody((err, body) => {
                 assert.ifError(err);
-                assert.deepStrictEqual(body, expectedBody);
+                // Compare digests: a failed comparison of multi-MiB buffers
+                // builds a diff that exhausts the memory.
+                assert.strictEqual(md5(body), md5(expectedBody), 'the content read back must be the original');
                 done();
             });
         });
