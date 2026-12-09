@@ -493,6 +493,7 @@ describe('objectHead API', () => {
                         new Date(objectCustomMDFields.getTransitionTime()).toUTCString(),
                     );
                     assert.strictEqual(res['x-amz-scal-archive-info'], undefined);
+                    assert.strictEqual(res['x-amz-storage-class'], objectCustomMDFields.getDataStoreName());
                     assert.strictEqual(res['x-amz-scal-owner-id'], mdColdHelper.defaultOwnerId);
                     done(err);
                 });

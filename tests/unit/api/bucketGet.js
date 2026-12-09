@@ -5,8 +5,9 @@ const { promisify } = require('util');
 const async = require('async');
 const { parseString, parseStringPromise } = require('xml2js');
 
-const { bucketGet } = require('../../../lib/api/bucketGet');
+const { bucketGet, processMasterVersions, processVersions } = require('../../../lib/api/bucketGet');
 const { bucketPut } = require('../../../lib/api/bucketPut');
+const { config } = require('../../../lib/Config');
 const bucketPutVersioning = require('../../../lib/api/bucketPutVersioning');
 const { objectDelete } = require('../../../lib/api/objectDelete');
 const objectPut = require('../../../lib/api/objectPut');
@@ -824,6 +825,93 @@ describe('bucketGet API V2', () => {
                 const result = await listWithRestoreStatus({ versions: '' });
                 assertRestoreStatusByState(result.ListVersionsResult.Version);
             });
+        });
+    });
+});
+
+describe('bucketGet API with x-amz-scal-archive-info header', () => {
+    // cold location named after an AWS archive class, reported as GLACIER by default
+    const coldLocation = 'glacier';
+    const coldObject = 'cold-object';
+
+    const listingApis = [
+        { api: 'ListObjects', query: {}, getEntries: res => res.ListBucketResult.Contents },
+        { api: 'ListObjectsV2', query: { 'list-type': '2' }, getEntries: res => res.ListBucketResult.Contents },
+        { api: 'ListObjectVersions', query: { versions: '' }, getEntries: res => res.ListVersionsResult.Version },
+    ];
+
+    const list = async (query, headers) => {
+        const request = {
+            ...baseGetRequest,
+            headers: { ...baseGetRequest.headers, ...headers },
+            query,
+            url: `${baseUrl}?${querystring.stringify(query)}`,
+        };
+        const [xml] = await bucketGet(authInfo, request, log);
+        return parseStringPromise(xml);
+    };
+
+    before(() => {
+        config.locationConstraints[coldLocation] = { ...config.locationConstraints['location-dmf-v1'] };
+    });
+
+    after(() => {
+        delete config.locationConstraints[coldLocation];
+    });
+
+    beforeEach(async () => {
+        cleanup();
+        await promisify(bucketPut)(authInfo, testPutBucketRequest, log);
+        const request = versioningTestUtils.createPutObjectRequest(bucketName, coldObject, postBody);
+        await promisify(objectPut)(authInfo, request, undefined, log);
+        const objMD = await promisify(metadata.getObjectMD.bind(metadata))(bucketName, coldObject, {}, log);
+        await promisify(metadata.putObjectMD.bind(metadata))(
+            bucketName,
+            coldObject,
+            { ...objMD, 'x-amz-storage-class': coldLocation, 'dataStoreName': coldLocation },
+            {},
+            log,
+        );
+    });
+
+    listingApis.forEach(({ api, query, getEntries }) => {
+        it(`should report the cold location as is in ${api}`, async () => {
+            const result = await list(query, { 'x-amz-scal-archive-info': 'true' });
+            assert.deepStrictEqual(getEntries(result)[0].StorageClass, [coldLocation]);
+        });
+
+        it(`should report the AWS archive class of the cold location in ${api} without the header`, async () => {
+            const result = await list(query, {});
+            assert.deepStrictEqual(getEntries(result)[0].StorageClass, ['GLACIER']);
+        });
+    });
+
+    [
+        { api: 'ListObjects', process: processMasterVersions, getEntries: res => res.ListBucketResult.Contents },
+        { api: 'ListObjectVersions', process: processVersions, getEntries: res => res.ListVersionsResult.Version },
+    ].forEach(({ api, process, getEntries }) => {
+        it(`should report the data location of a STANDARD object in ${api}`, async () => {
+            const entry = {
+                key: 'hot-object',
+                value: {
+                    LastModified: new Date().toISOString(),
+                    ETag: 'be747eb4b75517bf6b3cf7c5fbb62f3a',
+                    Size: 11,
+                    Owner: { ID: authInfo.canonicalID, DisplayName: authInfo.accountDisplayName },
+                    StorageClass: 'STANDARD',
+                    dataStoreName: 'us-east-1',
+                },
+            };
+            const listing = { Contents: [entry], Versions: [entry], CommonPrefixes: [], IsTruncated: false };
+            const listParams = { maxKeys: 1000, optionalAttributes: new Set() };
+
+            const withHeader = await parseStringPromise(
+                process(bucketName, { ...listParams, archiveInfo: true }, listing),
+            );
+            assert.deepStrictEqual(getEntries(withHeader)[0].StorageClass, ['us-east-1']);
+
+            const withoutHeader = await parseStringPromise(process(bucketName, listParams, listing));
+            assert.deepStrictEqual(getEntries(withoutHeader)[0].StorageClass, ['STANDARD']);
         });
     });
 });
