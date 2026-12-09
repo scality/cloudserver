@@ -276,4 +276,7 @@ const constants = {
     },
 };
 
+constants.aclGroups = [constants.publicId, constants.allAuthedUsersId, constants.logId];
+constants.aclPermissions = ['FULL_CONTROL', 'WRITE', 'WRITE_ACP', 'READ', 'READ_ACP'];
+
 module.exports = constants;
