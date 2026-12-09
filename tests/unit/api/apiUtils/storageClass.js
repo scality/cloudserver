@@ -3,6 +3,7 @@ const assert = require('assert');
 const {
     normalizeStorageClass,
     formatStorageClass,
+    getLocationStorageClass,
     isColdStorageClass,
     supportsOnPremArchiveTier,
     validateStorageClass,
@@ -130,6 +131,38 @@ describe('storage class helpers', () => {
             it('should not report glacier as GLACIER when the glacier location is not cold', () => {
                 config.locationConstraints.glacier = { ...config.locationConstraints[hotLocation] };
                 assert.strictEqual(formatStorageClass('glacier'), 'glacier');
+            });
+        });
+    });
+
+    describe('getLocationStorageClass', () => {
+        [
+            { desc: 'the data location of a STANDARD object', args: ['STANDARD', hotLocation], expected: hotLocation },
+            {
+                desc: 'the location of a transitioned object',
+                args: ['location-warm', 'location-warm'],
+                expected: 'location-warm',
+            },
+            {
+                desc: 'the cold location of an archived object',
+                args: [coldLocation, coldLocation],
+                expected: coldLocation,
+            },
+            {
+                desc: 'the cold location of a restored object',
+                args: [coldLocation, hotLocation],
+                expected: coldLocation,
+            },
+            {
+                desc: 'the cold location named after an AWS archive class as is',
+                args: ['glacier'],
+                expected: 'glacier',
+            },
+            { desc: 'STANDARD when the data location is unknown', args: ['STANDARD'], expected: 'STANDARD' },
+            { desc: 'the data location without storage class', args: [undefined, hotLocation], expected: hotLocation },
+        ].forEach(({ desc, args, expected }) => {
+            it(`should report ${desc}`, () => {
+                assert.strictEqual(getLocationStorageClass(...args), expected);
             });
         });
     });

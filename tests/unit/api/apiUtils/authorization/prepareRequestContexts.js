@@ -460,6 +460,28 @@ describe('prepareRequestContexts', () => {
                 assert.strictEqual(results[0].getAction(), 's3:ListBucket');
             });
         });
+
+        describe('x-amz-scal-archive-info header', () => {
+            it('should request scality:GetObjectArchiveInfo on the bucket if the header is set', () => {
+                const request = new DummyRequest({
+                    bucketName: 'bucketname',
+                    headers: { 'x-amz-scal-archive-info': 'true' },
+                    url: '/bucketname',
+                    parsedHost: 'localhost',
+                    socket: {},
+                    query: {},
+                });
+                const results = prepareRequestContexts('bucketGet', request);
+
+                assert.deepStrictEqual(
+                    results.map(context => [context.getAction(), context.getResource()]),
+                    [
+                        ['s3:ListBucket', 'arn:aws:s3:::bucketname'],
+                        ['scality:GetObjectArchiveInfo', 'arn:aws:s3:::bucketname'],
+                    ],
+                );
+            });
+        });
     });
 
     describe('objectGetAttributes', () => {
