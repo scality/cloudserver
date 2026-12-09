@@ -1305,10 +1305,10 @@
   resolved "https://registry.yarnpkg.com/@rtsao/scc/-/scc-1.1.0.tgz#927dd2fae9bc3361403ac2c7a00c32ddce9ad7e8"
   integrity sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==
 
-"@scality/arsenal@8.6.8", "@scality/arsenal@^8.6.0":
-  version "8.6.8"
-  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.8.tgz#5e34ff7fad4e867e8955ba7ffea53251efc1ebc2"
-  integrity sha512-e6N7bc4p+bZm9LUcNrjUBcneCdOdQix0fjLNPaNtLvo/aDCPJpJ+cRdF7WVHaU9CuhBf9sRMN+GHjVo6yaaIxA==
+"@scality/arsenal@8.6.9", "@scality/arsenal@^8.6.0":
+  version "8.6.9"
+  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.9.tgz#5a6d409fdc2342bb60bacf4b82fe1db6f00bd591"
+  integrity sha512-n3u0jcVV0r2jciHfwRQcndnjfquxGmUiI4aJDHnBVlNMyrV7mkgRnQrSu5eYpWlUyWMPaJkXErOsPtloeb5YFA==
   dependencies:
     "@aws-sdk/client-kms" "^3.975.0"
     "@aws-sdk/client-s3" "^3.975.0"
