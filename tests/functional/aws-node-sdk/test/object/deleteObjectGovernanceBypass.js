@@ -40,9 +40,7 @@ describeWithVault('DeleteObject of a GOVERNANCE-locked version by an IAM user', 
         Action: ['s3:BypassGovernanceRetention'],
         Resource: `arn:aws:s3:::${bucketName}/*`,
     };
-    // The bucket policy validation refuses s3:BypassGovernanceRetention on an object resource when it is the only
-    // statement, so the bucket policies name the action with a wildcard
-    const allowBypassInBucketPolicy = { ...allowBypass, Principal: '*', Action: 's3:Bypass*' };
+    const allowBypassInBucketPolicy = { ...allowBypass, Principal: '*' };
 
     async function putVersion(key) {
         const { VersionId } = await bucketUtil.s3.send(

@@ -870,3 +870,67 @@ describe('aclRequired field in evaluateBucketPolicyWithIAM', () => {
         assert.strictEqual(request.serverAccessLog.aclRequired, undefined);
     });
 });
+
+describe('evaluateBucketPolicyWithIAM policy target', () => {
+    const userArn = 'arn:aws:iam::123456789012:user/iamuser';
+    const authInfo = {
+        getCanonicalID: () => ownerCanonicalId,
+        getArn: () => userArn,
+        isRequesterAnIAMUser: () => true,
+    };
+
+    function makeBucket(statement) {
+        return {
+            getOwner: () => ownerCanonicalId,
+            getAcl: () => ({ Canned: '', FULL_CONTROL: [], READ: [], READ_ACP: [], WRITE: [], WRITE_ACP: [] }),
+            getBucketPolicy: () => ({ Version: '2012-10-17', Statement: [statement] }),
+        };
+    }
+
+    // a DeleteObjects request: the keys are in the body, not in the URL
+    const request = { bucketName: 'test-bucket', headers: {}, query: {}, socket: { remoteAddress: '127.0.0.1' } };
+
+    function evaluate(bucket, policyTarget) {
+        return evaluateBucketPolicyWithIAM(
+            bucket,
+            'objectDelete',
+            ownerCanonicalId,
+            authInfo,
+            { objectDelete: false },
+            stubLog,
+            request,
+            policyTarget,
+        );
+    }
+
+    const denyProtected = makeBucket({
+        Effect: 'Deny',
+        Principal: { AWS: userArn },
+        Action: 's3:DeleteObject',
+        Resource: 'arn:aws:s3:::test-bucket/protected/*',
+    });
+
+    it('should evaluate the resource of the request when no target is given', () => {
+        assert.strictEqual(evaluate(denyProtected), true);
+    });
+
+    it('should deny a target matched by a Deny statement', () => {
+        assert.strictEqual(evaluate(denyProtected, { bucketName: 'test-bucket', objectKey: 'protected/x' }), false);
+    });
+
+    it('should allow a target not matched by the Deny statement', () => {
+        assert.strictEqual(evaluate(denyProtected, { bucketName: 'test-bucket', objectKey: 'other/x' }), true);
+    });
+
+    it('should evaluate s3:VersionId conditions against the version ID of the target', () => {
+        const bucket = makeBucket({
+            Effect: 'Deny',
+            Principal: { AWS: userArn },
+            Action: 's3:DeleteObject',
+            Resource: 'arn:aws:s3:::test-bucket/*',
+            Condition: { StringEquals: { 's3:VersionId': 'v1' } },
+        });
+        assert.strictEqual(evaluate(bucket, { bucketName: 'test-bucket', objectKey: 'k', versionId: 'v1' }), false);
+        assert.strictEqual(evaluate(bucket, { bucketName: 'test-bucket', objectKey: 'k', versionId: 'v2' }), true);
+    });
+});
