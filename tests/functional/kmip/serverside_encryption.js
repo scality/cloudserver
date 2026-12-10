@@ -543,14 +543,15 @@ describe('KMIP backed server-side encryption with other KMSs configured', () => 
          * Assert that an action sends one request to a KMS, counted with these labels
          * @param {object} labels - `{ provider, operation, outcome }`
          * @param {function} action - returns a promise
-         * @returns {Promise<number>} the duration of the request in seconds
+         * @returns {Promise<number>} the duration of the request in ms
          */
         async function assertCountsOneRequest(labels, action) {
             const before = await getKmsRequestMetrics(labels);
             await action();
             const after = await getKmsRequestMetrics(labels);
             assert.strictEqual(after.count, before.count + 1, JSON.stringify(labels));
-            return after.sum - before.sum;
+            // the KMS clients measure whole ms: rounding drops the float error of subtracting the sums
+            return Math.round((after.sum - before.sum) * 1000);
         }
 
         async function getObjectBody() {
@@ -587,7 +588,7 @@ describe('KMIP backed server-side encryption with other KMSs configured', () => 
                 entry => entry.providerName === unresponsiveKmsProviderName,
             ).settings.transport;
 
-            const durationSeconds = await assertCountsOneRequest(
+            const durationMs = await assertCountsOneRequest(
                 { provider: unresponsiveKmsProviderName, operation: 'Encrypt', outcome: 'timeout' },
                 () =>
                     assert.rejects(
@@ -605,8 +606,8 @@ describe('KMIP backed server-side encryption with other KMSs configured', () => 
 
             assert.ok(
                 // the timer can fire 1 ms early
-                durationSeconds >= (requestTimeoutMs - 1) / 1000 && durationSeconds < (2 * requestTimeoutMs) / 1000,
-                `The request should take about ${requestTimeoutMs} ms, took ${durationSeconds} s`,
+                durationMs >= requestTimeoutMs - 1 && durationMs < 2 * requestTimeoutMs,
+                `The request should take about ${requestTimeoutMs} ms, took ${durationMs} ms`,
             );
         });
     });
