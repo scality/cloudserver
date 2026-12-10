@@ -32,7 +32,7 @@
         "@opentelemetry/instrumentation-http": "~0.222.0",
         "@opentelemetry/instrumentation-ioredis": "~0.70.0",
         "@opentelemetry/instrumentation-mongodb": "~0.75.0",
-        "@scality/arsenal": "git+https://github.com/scality/arsenal#4db0b6da735e1b675cca76f7461f119a761ea333",
+        "@scality/arsenal": "git+https://github.com/scality/arsenal#b167c872f1670d96c6308c50746488bd457caed5",
         "@scality/bucketclient": "scality/bucketclient#8.3.0",
         "@scality/cloudserverclient": "1.0.13",
         "@scality/scubaclient": "1.2.2",
@@ -85,7 +85,7 @@
         "tv4": "^1.3.0"
     },
     "resolutions": {
-        "@scality/arsenal": "git+https://github.com/scality/arsenal#4db0b6da735e1b675cca76f7461f119a761ea333",
+        "@scality/arsenal": "git+https://github.com/scality/arsenal#b167c872f1670d96c6308c50746488bd457caed5",
         "fast-xml-parser": "^5.5.6",
         "express": "^4.22.3"
     },
