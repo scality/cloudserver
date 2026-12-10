@@ -140,8 +140,11 @@ function checkVersionsAndUpdate(versionsBefore, versionsAfter, indexes) {
     indexes.forEach(i => {
         assert.notStrictEqual(versionsAfter[i].value.Size, versionsBefore[i].value.Size);
         assert.strictEqual(versionsAfter[i].value.ETag, versionsBefore[i].value.ETag);
+        assert.strictEqual(versionsBefore[i].value.dataStoreName, LOCATION_NAME_DMF);
+        assert.strictEqual(versionsAfter[i].value.dataStoreName, 'us-east-1');
         /* eslint-disable no-param-reassign */
         versionsBefore[i].value.Size = versionsAfter[i].value.Size;
+        versionsBefore[i].value.dataStoreName = versionsAfter[i].value.dataStoreName;
         // Also update uploadId if it exists and is different since now aws sdk returns it as well
         if (
             versionsAfter[i].value.uploadId &&
@@ -360,6 +363,9 @@ describe('MPU with x-scal-s3-version-id header', () => {
                     clearUploadIdAndRestoreStatusFromVersions(versionsBefore);
                     clearUploadIdAndRestoreStatusFromVersions(versionsAfter);
 
+                    assert.strictEqual(versionsBefore[0].value.dataStoreName, LOCATION_NAME_DMF);
+                    assert.strictEqual(versionsAfter[0].value.dataStoreName, 'us-east-1');
+                    versionsBefore[0].value.dataStoreName = versionsAfter[0].value.dataStoreName;
                     assert.deepStrictEqual(versionsAfter, versionsBefore);
                     checkObjMdAndUpdate(objMDBefore, objMDAfter, [
                         'location',
