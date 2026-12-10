@@ -71,8 +71,11 @@ function checkVersionsAndUpdate(versionsBefore, versionsAfter, indexes) {
     indexes.forEach(i => {
         assert.notStrictEqual(versionsAfter[i].value.Size, versionsBefore[i].value.Size);
         assert.strictEqual(versionsAfter[i].value.ETag, versionsBefore[i].value.ETag);
+        assert.strictEqual(versionsBefore[i].value.dataStoreName, LOCATION_NAME_DMF);
+        assert.strictEqual(versionsAfter[i].value.dataStoreName, 'us-east-1');
         /* eslint-disable no-param-reassign */
         versionsBefore[i].value.Size = versionsAfter[i].value.Size;
+        versionsBefore[i].value.dataStoreName = versionsAfter[i].value.dataStoreName;
         /* eslint-enable no-param-reassign */
     });
 }
