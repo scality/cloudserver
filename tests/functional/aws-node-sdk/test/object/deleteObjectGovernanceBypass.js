@@ -4,6 +4,7 @@ const {
     PutObjectCommand,
     PutObjectRetentionCommand,
     DeleteObjectCommand,
+    DeleteObjectsCommand,
     HeadObjectCommand,
     PutBucketPolicyCommand,
     DeleteBucketPolicyCommand,
@@ -97,6 +98,17 @@ describeWithVault('DeleteObject of a GOVERNANCE-locked version by an IAM user', 
                 BypassGovernanceRetention: true,
             }),
         );
+    }
+
+    async function deleteObjectsWithBypass(s3Client, key, versionId) {
+        const { Errors } = await s3Client.send(
+            new DeleteObjectsCommand({
+                Bucket: bucketName,
+                BypassGovernanceRetention: true,
+                Delete: { Objects: [{ Key: key, VersionId: versionId }] },
+            }),
+        );
+        return (Errors || []).map(({ Key, Code }) => ({ Key, Code }));
     }
 
     function headVersion(key, versionId) {
@@ -195,6 +207,38 @@ describeWithVault('DeleteObject of a GOVERNANCE-locked version by an IAM user', 
         } finally {
             await deleteBucketPolicy();
         }
+        await assert.rejects(headVersion(key, versionId), err => err.$metadata.httpStatusCode === 404);
+    });
+
+    it('should deny the bypass header in DeleteObjects when the bucket policy denies it', async () => {
+        const key = 'delete-objects-bucket-policy-deny-bypass';
+        const versionId = await putLockedVersion(key);
+        const s3Client = await createUser([allowDeleteVersion, allowBypass]);
+        await putBucketPolicy({ ...allowBypassInBucketPolicy, Effect: 'Deny' });
+
+        let errors;
+        try {
+            errors = await deleteObjectsWithBypass(s3Client, key, versionId);
+        } finally {
+            await deleteBucketPolicy();
+        }
+        assert.deepStrictEqual(errors, [{ Key: key, Code: 'AccessDenied' }]);
+        await headVersion(key, versionId);
+    });
+
+    it('should delete the version in DeleteObjects for a user allowed the bypass by the bucket policy', async () => {
+        const key = 'delete-objects-bucket-policy-allow-bypass';
+        const versionId = await putLockedVersion(key);
+        const s3Client = await createUser([allowDeleteVersion]);
+        await putBucketPolicy(allowBypassInBucketPolicy);
+
+        let errors;
+        try {
+            errors = await deleteObjectsWithBypass(s3Client, key, versionId);
+        } finally {
+            await deleteBucketPolicy();
+        }
+        assert.deepStrictEqual(errors, []);
         await assert.rejects(headVersion(key, versionId), err => err.$metadata.httpStatusCode === 404);
     });
 });
