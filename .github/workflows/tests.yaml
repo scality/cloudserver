@@ -673,20 +673,17 @@ jobs:
       - name: Modify md-config.json for vformat
         run: |
           sed -i 's/\("METADATA_NEW_BUCKETS_VFORMAT":\s*\)"[^"]*"/\1"${{ matrix.vformat }}"/' .github/docker/md-config.json
-      # config.s3c.json points the destination record store at the S3
-      # metadata cluster (notificationDestinationApi.bucketd.bootstrap). This
-      # sharing is temporary, until the destination records get a metadata
-      # cluster of their own.
       - name: Copy S3C config
         run: cp .github/docker/config.s3c.json tests/functional/sse-kms-migration/config.json
       - name: Setup CI services
-        run: docker compose up -d --quiet-pull redis sproxyd metadata-standalone vault cloudserver-sse-before-migration
+        run: docker compose up -d --quiet-pull redis sproxyd metadata-standalone metadata-records vault cloudserver-sse-before-migration
         working-directory: .github/docker
       - name: Wait for services to be ready
         run: |-
           set -o pipefail;
           bash wait_for_local_port.bash 81 40
           bash wait_for_local_port.bash 9000 40
+          bash wait_for_local_port.bash 9001 40
           bash wait_for_local_port.bash 8000 40
       - name: Setup vault credentials like S3C Integration
         run: ./setup-s3c.sh
@@ -727,8 +724,11 @@ jobs:
         run: |-
           set -o pipefail;
           yarn run ft_scripts | tee /tmp/artifacts/${{ matrix.job-name }}/ft_scripts.log
+      - name: Check that the destination records live in the record cluster
+        run: ./check-record-cluster.sh
+        working-directory: .github/docker
       - name: Teardown CI services
-        run: docker compose down redis sproxyd metadata-standalone vault cloudserver-sse-before-migration
+        run: docker compose down redis sproxyd metadata-standalone metadata-records vault cloudserver-sse-before-migration
         working-directory: .github/docker
       - name: Cleanup and upload coverage
         uses: ./.github/actions/cleanup-and-coverage

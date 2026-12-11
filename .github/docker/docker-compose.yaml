@@ -132,3 +132,14 @@ services:
     volumes:
       - ./md-config.json:/mnt/standalone_workdir/config.json:ro
       - /tmp/artifacts/${JOB_NAME}/md:/mnt/standalone_workdir/log
+  # The record cluster: the metadata cluster of the destination record store,
+  # at MetaData key format v0 as in production, whatever MetaData key format
+  # the job gives the S3 metadata cluster. The two bucketd processes use the
+  # fixed metrics port 9100. The bucketd that starts second logs the error and
+  # serves without metrics. Nothing in CI reads that port.
+  metadata-records:
+    extends: metadata-standalone
+    profiles: ['metadata-standalone']
+    volumes:
+      - ./md-config-records.json:/mnt/standalone_workdir/config.json:ro
+      - /tmp/artifacts/${JOB_NAME}/md-records:/mnt/standalone_workdir/log
