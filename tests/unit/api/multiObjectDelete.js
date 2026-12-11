@@ -36,6 +36,7 @@ const objectKey2 = 'objectName2';
 const metadataUtils = require('../../../lib/metadata/metadataUtils');
 const services = require('../../../lib/services');
 const vault = require('../../../lib/auth/vault');
+const { validObjectKeys } = require('../../../lib/routes/routeVeeam');
 const { BucketInfo } = require('@scality/arsenal/build/lib/models');
 const testBucketPutRequest = new DummyRequest({
     bucketName,
@@ -920,6 +921,52 @@ describe('multiObjectDelete per-key authorization results', () => {
                 putBucketACL(aclHeaders, err => {
                     assert.ifError(err);
                     deleteVersionAndKey(requesterAuthInfo, done);
+                });
+            });
+        });
+    });
+
+    describe('with a Veeam capacity file', () => {
+        const capacityKey = validObjectKeys.find(key => key.endsWith('capacity.xml'));
+
+        beforeEach(done => {
+            // the IAM user is allowed to delete every key
+            vault.checkPolicies.callsFake((requestContextParams, arn, log, cb) =>
+                cb(
+                    null,
+                    requestContextParams.parameterize.specificResource.map(entry => ({
+                        isAllowed: true,
+                        isImplicit: false,
+                        arn: `arn:aws:s3:::${bucketName}/${entry.key}`,
+                        action: 'objectDelete',
+                        versionId: entry.versionId,
+                    })),
+                ),
+            );
+            metadataWrapper.getBucket(bucketName, log, (err, bucketMD) => {
+                assert.ifError(err);
+                bucketMD.setCapabilities({
+                    VeeamSOSApi: {
+                        CapacityInfo: { Capacity: 1, Available: 1, Used: 0, LastModified: new Date().toISOString() },
+                    },
+                });
+                metadataWrapper.updateBucket(bucketName, bucketMD, log, done);
+            });
+        });
+
+        [
+            { requester: 'an IAM user', requesterAuthInfo: userAuthInfo },
+            { requester: 'the bucket owner account', requesterAuthInfo: authInfo },
+        ].forEach(({ requester, requesterAuthInfo }) => {
+            it(`should delete it from the bucket capabilities for ${requester}`, done => {
+                const request = makeDeleteRequest([capacityKey]);
+                multiObjectDelete.multiObjectDelete(requesterAuthInfo, request, log, err => {
+                    assert.strictEqual(err, null);
+                    metadataWrapper.getBucket(bucketName, log, (err, bucketMD) => {
+                        assert.ifError(err);
+                        assert.strictEqual(bucketMD.getCapabilities()?.VeeamSOSApi?.CapacityInfo, undefined);
+                        done();
+                    });
                 });
             });
         });
