@@ -48,7 +48,7 @@ function checkContents(contents) {
         assert(d.Owner.DisplayName);
         assert(d.Owner.ID);
         assert(d.StorageClass);
-        assert.strictEqual(d.StorageClass, 'STANDARD');
+        assert.strictEqual(d.StorageClass, location);
         assert(d.VersionId);
         assert(d.staleDate);
         assert(!d.IsLatest);
