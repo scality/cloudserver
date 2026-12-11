@@ -2,7 +2,7 @@ const assert = require('assert');
 const async = require('async');
 const crypto = require('crypto');
 const { Readable } = require('stream');
-const { storage, versioning } = require('arsenal');
+const { errors, storage, versioning } = require('arsenal');
 const sinon = require('sinon');
 const { parseString } = require('xml2js');
 
@@ -2969,12 +2969,14 @@ describe('objectCopy self-copy with SSE', () => {
         // masterKeyId, as `aws s3 cp` does for large objects: one
         // UploadPartCopy per byte range (the whole object without ranges), then
         // CompleteMultipartUpload with the ETags the part copies returned.
-        function multipartSelfCopy(masterKeyId, ranges, cb) {
+        // With concurrent, the part copies run at the same time, as `aws s3 cp`
+        // sends them.
+        function multipartSelfCopy(masterKeyId, ranges, cb, concurrent = false) {
             return initiateMpu(objectKey, kmsHeaders(masterKeyId), (err, uploadId) => {
                 if (err) {
                     return cb(err);
                 }
-                return async.timesSeries(
+                return (concurrent ? async.times : async.timesSeries)(
                     ranges ? ranges.length : 1,
                     (i, next) => {
                         const headers = ranges ? { 'x-amz-copy-source-range': `bytes=${ranges[i].join('-')}` } : {};
@@ -3054,6 +3056,93 @@ describe('objectCopy self-copy with SSE', () => {
                 (err, locationsBefore) => {
                     assert.ifError(err);
                     assertDataRewritten(locationsBefore, done, { expectedBody: body });
+                },
+            );
+        });
+
+        // Copies an object whose locations record the key that decrypts it, as
+        // a metadata-only self-copy leaves them, onto itself in two parts.
+        function assertSourceReadOnce(concurrent, done) {
+            const body = Buffer.concat([Buffer.alloc(constants.minimumAllowedPartSize, 'a'), Buffer.from('last part')]);
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    ([masterKeyId, destMasterKey], next) =>
+                        putObjectWithKeys(
+                            {
+                                dataMasterKey: masterKeyId,
+                                metadataMasterKey: masterKeyId,
+                                recordedMasterKey: masterKeyId,
+                                body,
+                            },
+                            (err, locationsBefore) => next(err, destMasterKey, locationsBefore),
+                        ),
+                    (destMasterKey, locationsBefore, next) => {
+                        const dataGetSpy = sinon.spy(data, 'get');
+                        return multipartSelfCopy(
+                            destMasterKey,
+                            [
+                                [0, constants.minimumAllowedPartSize - 1],
+                                [constants.minimumAllowedPartSize, body.length - 1],
+                            ],
+                            err => next(err, dataGetSpy.callCount, locationsBefore),
+                            concurrent,
+                        );
+                    },
+                ],
+                (err, dataReads, locationsBefore) => {
+                    assert.ifError(err);
+                    // One read to check the source, then one per part copy
+                    assert.strictEqual(dataReads, 3);
+                    assertDataRewritten(locationsBefore, done, { expectedBody: body });
+                },
+            );
+        }
+
+        it('should read the data once to check part copies made one after the other', done =>
+            assertSourceReadOnce(false, done));
+
+        it('should read the data once to check part copies made at the same time', done =>
+            assertSourceReadOnce(true, done));
+
+        it('should read the data again to check a part copy after a read error', done => {
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    ([masterKeyId, destMasterKey], next) =>
+                        putObjectWithKeys(
+                            {
+                                dataMasterKey: masterKeyId,
+                                metadataMasterKey: masterKeyId,
+                                recordedMasterKey: masterKeyId,
+                            },
+                            (err, locationsBefore) => next(err, destMasterKey, locationsBefore),
+                        ),
+                    (destMasterKey, locationsBefore, next) => {
+                        sinon
+                            .stub(data, 'get')
+                            .callThrough()
+                            .onFirstCall()
+                            .callsFake((...args) => args[args.length - 1](errors.ServiceUnavailable));
+                        return multipartSelfCopy(destMasterKey, null, err => {
+                            assert(err, 'the part copy must fail');
+                            assert(err.is.ServiceUnavailable, `expected ServiceUnavailable, got ${err}`);
+                            sinon.restore();
+                            return next(null, destMasterKey, locationsBefore);
+                        });
+                    },
+                    (destMasterKey, locationsBefore, next) => {
+                        const dataGetSpy = sinon.spy(data, 'get');
+                        return multipartSelfCopy(destMasterKey, null, err =>
+                            next(err, dataGetSpy.callCount, locationsBefore),
+                        );
+                    },
+                ],
+                (err, dataReads, locationsBefore) => {
+                    assert.ifError(err);
+                    // One read to check the source, then the part copy
+                    assert.strictEqual(dataReads, 2);
+                    assertDataRewritten(locationsBefore, done);
                 },
             );
         });
