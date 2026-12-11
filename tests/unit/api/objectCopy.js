@@ -2,7 +2,7 @@ const assert = require('assert');
 const async = require('async');
 const crypto = require('crypto');
 const { Readable } = require('stream');
-const { storage, versioning } = require('arsenal');
+const { errors, storage, versioning } = require('arsenal');
 const sinon = require('sinon');
 const { parseString } = require('xml2js');
 
@@ -2165,7 +2165,7 @@ describe('objectCopy with checksums disabled', () => {
 describe('objectCopy self-copy with SSE', () => {
     const plaintext = Buffer.from('this-must-become-encrypted', 'utf8');
 
-    function putObject(headers, cb) {
+    function putObject(headers, cb, body = plaintext) {
         const request = new DummyRequest(
             {
                 bucketName: destBucketName,
@@ -2174,7 +2174,7 @@ describe('objectCopy self-copy with SSE', () => {
                 headers,
                 url: `/${destBucketName}/${objectKey}`,
             },
-            plaintext,
+            body,
         );
         return objectPut(authInfo, request, undefined, log, err => cb(err));
     }
@@ -2246,7 +2246,7 @@ describe('objectCopy self-copy with SSE', () => {
             locationsAfter.forEach(loc => {
                 if (encrypted) {
                     assert(loc.cipheredDataKey, 'new data location must be encrypted');
-                    assert.notDeepStrictEqual(ds[loc.key].value, plaintext);
+                    assert.notDeepStrictEqual(ds[loc.key].value, expectedBody);
                 } else {
                     assert.strictEqual(loc.cipheredDataKey, undefined);
                 }
@@ -2254,7 +2254,9 @@ describe('objectCopy self-copy with SSE', () => {
             locationsBefore.forEach(loc => assert.strictEqual(ds[loc.key], undefined));
             return getBody((err, body) => {
                 assert.ifError(err);
-                assert.deepStrictEqual(body, expectedBody);
+                // Compare digests: a failed comparison of multi-MiB buffers
+                // builds a diff that exhausts the memory.
+                assert.strictEqual(md5(body), md5(expectedBody), 'the content read back must be the original');
                 done();
             });
         });
@@ -2309,17 +2311,21 @@ describe('objectCopy self-copy with SSE', () => {
     // data. Self-copies made before CLDSRV-910 left objects in this state:
     // they changed the master key without rewriting the data. The code no
     // longer produces it.
-    function putObjectWithKeys({ dataMasterKey, metadataMasterKey, recordedMasterKey }, cb) {
-        return putObject(kmsHeaders(dataMasterKey), err => {
-            if (err) {
-                return cb(err);
-            }
-            return updateObjectMD(md => {
-                // eslint-disable-next-line no-param-reassign
-                md['x-amz-server-side-encryption-aws-kms-key-id'] = metadataMasterKey;
-                recordKeyOnLocations(md, recordedMasterKey);
-            }, cb);
-        });
+    function putObjectWithKeys({ dataMasterKey, metadataMasterKey, recordedMasterKey, body }, cb) {
+        return putObject(
+            kmsHeaders(dataMasterKey),
+            err => {
+                if (err) {
+                    return cb(err);
+                }
+                return updateObjectMD(md => {
+                    // eslint-disable-next-line no-param-reassign
+                    md['x-amz-server-side-encryption-aws-kms-key-id'] = metadataMasterKey;
+                    recordKeyOnLocations(md, recordedMasterKey);
+                }, cb);
+            },
+            body,
+        );
     }
 
     function createKeys(count, cb) {
@@ -2342,13 +2348,13 @@ describe('objectCopy self-copy with SSE', () => {
         });
     }
 
-    function partRequest(key, uploadId, partNumber, body) {
+    function partRequest(key, uploadId, partNumber, body, headers = {}) {
         return new DummyRequest(
             {
                 bucketName: destBucketName,
                 namespace,
                 objectKey: key,
-                headers: { host: `${destBucketName}.s3.amazonaws.com` },
+                headers: { host: `${destBucketName}.s3.amazonaws.com`, ...headers },
                 url: `/${key}?partNumber=${partNumber}&uploadId=${uploadId}`,
                 query: { partNumber, uploadId },
             },
@@ -2953,6 +2959,247 @@ describe('objectCopy self-copy with SSE', () => {
                 (err, locationsBefore) => {
                     assert.ifError(err);
                     assertDataRewritten(locationsBefore, done, { encrypted: false });
+                },
+            );
+        });
+    });
+
+    describe('multipart self-copy', () => {
+        // Copies the object onto itself with a multipart upload under
+        // masterKeyId, as `aws s3 cp` does for large objects: one
+        // UploadPartCopy per byte range (the whole object without ranges), then
+        // CompleteMultipartUpload with the ETags the part copies returned.
+        // With concurrent, the part copies run at the same time, as `aws s3 cp`
+        // sends them.
+        function multipartSelfCopy(masterKeyId, ranges, cb, concurrent = false) {
+            return initiateMpu(objectKey, kmsHeaders(masterKeyId), (err, uploadId) => {
+                if (err) {
+                    return cb(err);
+                }
+                return (concurrent ? async.times : async.timesSeries)(
+                    ranges ? ranges.length : 1,
+                    (i, next) => {
+                        const headers = ranges ? { 'x-amz-copy-source-range': `bytes=${ranges[i].join('-')}` } : {};
+                        return objectPutCopyPart(
+                            authInfo,
+                            partRequest(objectKey, uploadId, i + 1, undefined, headers),
+                            destBucketName,
+                            objectKey,
+                            undefined,
+                            log,
+                            (err, xml) => {
+                                if (err) {
+                                    return next(err);
+                                }
+                                return parseString(xml, (err, json) =>
+                                    next(err, json && json.CopyPartResult.ETag[0].replace(/"/g, '')),
+                                );
+                            },
+                        );
+                    },
+                    (err, eTags) => (err ? cb(err) : completeMpu(objectKey, uploadId, eTags, cb)),
+                );
+            });
+        }
+
+        it('should copy the original content of an object whose metadata names another key', done => {
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    // The data is encrypted under dataMasterKey, but neither
+                    // the metadata nor the locations name it.
+                    // Self-copies made before CLDSRV-910 left objects in this state.
+                    ([dataMasterKey, metadataMasterKey], next) =>
+                        putObjectWithKeys(
+                            { dataMasterKey, metadataMasterKey, recordedMasterKey: metadataMasterKey },
+                            (err, locationsBefore) => next(err, dataMasterKey, locationsBefore),
+                        ),
+                    // The upload asks for dataMasterKey, the only key that
+                    // decrypts the data, which repairs the object.
+                    (dataMasterKey, locationsBefore, next) =>
+                        multipartSelfCopy(dataMasterKey, null, err => next(err, locationsBefore)),
+                ],
+                (err, locationsBefore) => {
+                    assert.ifError(err);
+                    assertDataRewritten(locationsBefore, done);
+                },
+            );
+        });
+
+        it('should decrypt every byte range with the key that decrypts the whole object', done => {
+            const body = Buffer.concat([Buffer.alloc(constants.minimumAllowedPartSize, 'a'), Buffer.from('last part')]);
+            async.waterfall(
+                [
+                    next => createKeys(3, next),
+                    // The data is encrypted under dataMasterKey, which its
+                    // locations record, but the metadata names
+                    // metadataMasterKey.
+                    // Self-copies made before CLDSRV-910 left objects in this state.
+                    ([dataMasterKey, metadataMasterKey, destMasterKey], next) =>
+                        putObjectWithKeys(
+                            { dataMasterKey, metadataMasterKey, recordedMasterKey: dataMasterKey, body },
+                            (err, locationsBefore) => next(err, destMasterKey, locationsBefore),
+                        ),
+                    // Each part copies a byte range of the object's single
+                    // location. The key is found only if the check reads the
+                    // whole location, whose MD5 is recorded, not the range.
+                    (destMasterKey, locationsBefore, next) =>
+                        multipartSelfCopy(
+                            destMasterKey,
+                            [
+                                [0, constants.minimumAllowedPartSize - 1],
+                                [constants.minimumAllowedPartSize, body.length - 1],
+                            ],
+                            err => next(err, locationsBefore),
+                        ),
+                ],
+                (err, locationsBefore) => {
+                    assert.ifError(err);
+                    assertDataRewritten(locationsBefore, done, { expectedBody: body });
+                },
+            );
+        });
+
+        // Copies an object whose locations record the key that decrypts it, as
+        // a metadata-only self-copy leaves them, onto itself in two parts.
+        function assertSourceReadOnce(concurrent, done) {
+            const body = Buffer.concat([Buffer.alloc(constants.minimumAllowedPartSize, 'a'), Buffer.from('last part')]);
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    ([masterKeyId, destMasterKey], next) =>
+                        putObjectWithKeys(
+                            {
+                                dataMasterKey: masterKeyId,
+                                metadataMasterKey: masterKeyId,
+                                recordedMasterKey: masterKeyId,
+                                body,
+                            },
+                            (err, locationsBefore) => next(err, destMasterKey, locationsBefore),
+                        ),
+                    (destMasterKey, locationsBefore, next) => {
+                        const dataGetSpy = sinon.spy(data, 'get');
+                        return multipartSelfCopy(
+                            destMasterKey,
+                            [
+                                [0, constants.minimumAllowedPartSize - 1],
+                                [constants.minimumAllowedPartSize, body.length - 1],
+                            ],
+                            err => next(err, dataGetSpy.callCount, locationsBefore),
+                            concurrent,
+                        );
+                    },
+                ],
+                (err, dataReads, locationsBefore) => {
+                    assert.ifError(err);
+                    // One read to check the source, then one per part copy
+                    assert.strictEqual(dataReads, 3);
+                    assertDataRewritten(locationsBefore, done, { expectedBody: body });
+                },
+            );
+        }
+
+        it('should read the data once to check part copies made one after the other', done =>
+            assertSourceReadOnce(false, done));
+
+        it('should read the data once to check part copies made at the same time', done =>
+            assertSourceReadOnce(true, done));
+
+        it('should read the data again to check a part copy after a read error', done => {
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    ([masterKeyId, destMasterKey], next) =>
+                        putObjectWithKeys(
+                            {
+                                dataMasterKey: masterKeyId,
+                                metadataMasterKey: masterKeyId,
+                                recordedMasterKey: masterKeyId,
+                            },
+                            (err, locationsBefore) => next(err, destMasterKey, locationsBefore),
+                        ),
+                    (destMasterKey, locationsBefore, next) => {
+                        sinon
+                            .stub(data, 'get')
+                            .callThrough()
+                            .onFirstCall()
+                            .callsFake((...args) => args[args.length - 1](errors.ServiceUnavailable));
+                        return multipartSelfCopy(destMasterKey, null, err => {
+                            assert(err, 'the part copy must fail');
+                            assert(err.is.ServiceUnavailable, `expected ServiceUnavailable, got ${err}`);
+                            sinon.restore();
+                            return next(null, destMasterKey, locationsBefore);
+                        });
+                    },
+                    (destMasterKey, locationsBefore, next) => {
+                        const dataGetSpy = sinon.spy(data, 'get');
+                        return multipartSelfCopy(destMasterKey, null, err =>
+                            next(err, dataGetSpy.callCount, locationsBefore),
+                        );
+                    },
+                ],
+                (err, dataReads, locationsBefore) => {
+                    assert.ifError(err);
+                    // One read to check the source, then the part copy
+                    assert.strictEqual(dataReads, 2);
+                    assertDataRewritten(locationsBefore, done);
+                },
+            );
+        });
+
+        it('should refuse the part copy when no key decrypts the data', done => {
+            async.waterfall(
+                [
+                    next => createKeys(3, next),
+                    // The data is encrypted under dataMasterKey, but neither
+                    // the metadata nor the locations name it.
+                    // Self-copies made before CLDSRV-910 left objects in this state.
+                    ([dataMasterKey, metadataMasterKey, destMasterKey], next) =>
+                        putObjectWithKeys(
+                            { dataMasterKey, metadataMasterKey, recordedMasterKey: metadataMasterKey },
+                            err => next(err, destMasterKey),
+                        ),
+                    (destMasterKey, next) => getObjectMD((err, mdBefore) => next(err, destMasterKey, mdBefore)),
+                    (destMasterKey, mdBefore, next) => {
+                        const dataStoreSize = ds.length;
+                        return multipartSelfCopy(destMasterKey, null, copyErr => {
+                            assert(copyErr, 'the part copy must fail');
+                            assert(copyErr.is.InternalError, `expected InternalError, got ${copyErr}`);
+                            assert.strictEqual(ds.length, dataStoreSize);
+                            return next(null, mdBefore);
+                        });
+                    },
+                    (mdBefore, next) => getObjectMD((err, mdAfter) => next(err, mdBefore, mdAfter)),
+                ],
+                (err, mdBefore, mdAfter) => {
+                    assert.ifError(err);
+                    assert.deepStrictEqual(mdAfter, mdBefore);
+                    done();
+                },
+            );
+        });
+
+        it('should copy the parts without reading the data first when its locations record no key', done => {
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    // A plain put records no key on the locations.
+                    ([dataMasterKey, destMasterKey], next) =>
+                        putObject(kmsHeaders(dataMasterKey), err => next(err, destMasterKey)),
+                    (destMasterKey, next) =>
+                        getLocations((err, locationsBefore) => next(err, destMasterKey, locationsBefore)),
+                    (destMasterKey, locationsBefore, next) => {
+                        const dataGetSpy = sinon.spy(data, 'get');
+                        return multipartSelfCopy(destMasterKey, null, err =>
+                            next(err, dataGetSpy.callCount, locationsBefore),
+                        );
+                    },
+                ],
+                (err, dataReads, locationsBefore) => {
+                    assert.ifError(err);
+                    // Only the read of the part copy: no check before it.
+                    assert.strictEqual(dataReads, 1);
+                    assertDataRewritten(locationsBefore, done);
                 },
             );
         });
