@@ -1,11 +1,59 @@
 const assert = require('assert');
 const { versioning } = require('@scality/arsenal');
-const { validateMaxScannedEntries, decodeVersionIdMarker } = require('../../../../lib/api/apiUtils/object/lifecycle');
+const {
+    validateMaxScannedEntries,
+    decodeVersionIdMarker,
+    processCurrents,
+    processNonCurrents,
+} = require('../../../../lib/api/apiUtils/object/lifecycle');
 
 const versionIdUtils = versioning.VersionID;
 // A valid encoded marker that round-trips to this internal version id.
 const validInternalVid = '98765432109876999999PARIS00';
 const validEncodedMarker = versionIdUtils.encode(validInternalVid);
+
+describe('lifecycle listing storage classes', () => {
+    [
+        { name: 'unversioned currents', process: list => processCurrents('bucket', {}, false, list) },
+        { name: 'versioned currents', process: list => processCurrents('bucket', {}, true, list) },
+        { name: 'non-currents', process: list => processNonCurrents('bucket', {}, list) },
+    ].forEach(({ name, process }) => {
+        it(`should report object locations as StorageClass for ${name}`, () => {
+            const objects = [
+                { key: 'hot', StorageClass: 'STANDARD', dataStoreName: 'us-east-1', expected: 'us-east-1' },
+                { key: 'transitioned', StorageClass: 'warm', dataStoreName: 'warm', expected: 'warm' },
+                { key: 'cold', StorageClass: 'glacier', dataStoreName: 'glacier', expected: 'glacier' },
+                { key: 'restored', StorageClass: 'glacier', dataStoreName: 'us-east-1', expected: 'glacier' },
+                { key: 'legacy', StorageClass: 'STANDARD', expected: 'STANDARD' },
+            ];
+            const list = {
+                Contents: objects.map(({ key, StorageClass, dataStoreName }) => ({
+                    key,
+                    value: {
+                        StorageClass,
+                        dataStoreName,
+                        Owner: { ID: 'owner', DisplayName: 'owner' },
+                        tags: {},
+                    },
+                })),
+            };
+
+            const result = process(list);
+            assert.deepStrictEqual(
+                result.Contents.map(entry => ({
+                    Key: entry.Key,
+                    StorageClass: entry.StorageClass,
+                    DataStoreName: entry.DataStoreName,
+                })),
+                objects.map(({ key, expected, dataStoreName }) => ({
+                    Key: key,
+                    StorageClass: expected,
+                    DataStoreName: dataStoreName,
+                })),
+            );
+        });
+    });
+});
 
 const tests = [
     {
