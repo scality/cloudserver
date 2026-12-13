@@ -2376,6 +2376,48 @@ describe('backbeat routes', () => {
             ], done);
         });
 
+        itIfLocationAws('should PUT Content-Language to the AWS location', function test(done) {
+            this.timeout(10000);
+            const awsKey = uuidv4();
+            async.waterfall(
+                [
+                    next =>
+                        makeBackbeatRequest(
+                            {
+                                method: 'PUT',
+                                bucket: NONVERSIONED_BUCKET,
+                                objectKey: awsKey,
+                                resourceType: 'multiplebackenddata',
+                                queryObj: { operation: 'putobject' },
+                                headers: {
+                                    'content-length': testData.length,
+                                    'x-scal-canonical-id': testArn,
+                                    'x-scal-storage-type': 'aws_s3',
+                                    'x-scal-storage-class': awsLocation,
+                                    'x-scal-content-language': 'fr-FR',
+                                },
+                                authCredentials: backbeatAuthCredentials,
+                                requestBody: testData,
+                            },
+                            (err, response) => {
+                                assert.ifError(err);
+                                assert.strictEqual(response.statusCode, 200);
+                                return next();
+                            },
+                        ),
+                    next =>
+                        awsClient
+                            .send(new HeadObjectCommand({ Bucket: awsBucket, Key: awsKey }))
+                            .then(data => {
+                                assert.strictEqual(data.ContentLanguage, 'fr-FR');
+                                next();
+                            })
+                            .catch(next),
+                ],
+                done,
+            );
+        });
+
         const testCases = [
             {
                 description: 'bucket is version suspended',
@@ -3138,6 +3180,69 @@ describe('backbeat routes', () => {
                         next();
                     }),
             ], done);
+        });
+
+        it('should set Content-Language on the AWS object when initiating the multipart upload', done => {
+            const awsKey = uuidv4();
+            const multipleBackendPath = `/_/backbeat/multiplebackenddata/${awsBucket}/${awsKey}`;
+            const mpuRequest = (method, operation, headers, requestBody, cb) =>
+                makeRequest(
+                    {
+                        authCredentials: backbeatAuthCredentials,
+                        hostname: ipAddress,
+                        port: 8000,
+                        method,
+                        path: multipleBackendPath,
+                        queryObj: { operation },
+                        headers: {
+                            'x-scal-storage-class': awsLocation,
+                            'x-scal-storage-type': 'aws_s3',
+                            ...headers,
+                        },
+                        requestBody,
+                        jsonResponse: true,
+                    },
+                    cb,
+                );
+            async.waterfall(
+                [
+                    next => mpuRequest('POST', 'initiatempu', { 'x-scal-content-language': 'fr-FR' }, undefined, next),
+                    (data, next) => {
+                        const { uploadId } = JSON.parse(data.body);
+                        mpuRequest(
+                            'PUT',
+                            'putpart',
+                            {
+                                'x-scal-upload-id': uploadId,
+                                'x-scal-part-number': '1',
+                                'content-length': testData.length,
+                            },
+                            testData,
+                            (err, data) => next(err, uploadId, data),
+                        );
+                    },
+                    (uploadId, data, next) => {
+                        const body = JSON.parse(data.body);
+                        const partData = [{ PartNumber: [body.partNumber], ETag: [body.ETag] }];
+                        mpuRequest(
+                            'POST',
+                            'completempu',
+                            { 'x-scal-upload-id': uploadId, 'x-scal-content-language': 'fr-FR' },
+                            JSON.stringify(partData),
+                            err => next(err),
+                        );
+                    },
+                    next =>
+                        awsClient
+                            .send(new HeadObjectCommand({ Bucket: awsBucket, Key: awsKey }))
+                            .then(data => {
+                                assert.strictEqual(data.ContentLanguage, 'fr-FR');
+                                next();
+                            })
+                            .catch(next),
+                ],
+                done,
+            );
         });
 
         it('should put tags if the source is Azure and tags are provided ' +
