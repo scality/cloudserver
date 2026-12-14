@@ -12,6 +12,11 @@ const { accountResourcesBucket: recordsBucket, notificationDestinationKeyTag: ta
 // the account of accessKey1 in makeAuthInfo
 const accountId = '123456789098';
 
+// The ARN of a tenant destination, and the ARN of the global destination
+// target1, as a notification rule names them.
+const arnOf = (account, name) => `arn:scality:bucketnotif::${account}:${name}`;
+const globalArn = 'arn:scality:bucketnotif:::target1';
+
 const keyOf = name => `${accountId}${splitter}${tag}${splitter}${name}`;
 
 const accountAuthInfo = makeAuthInfo('accessKey1');
@@ -90,6 +95,8 @@ function useMemRecordStore() {
 
 module.exports = {
     accountId,
+    arnOf,
+    globalArn,
     keyOf,
     accountAuthInfo,
     otherAuthInfo,
