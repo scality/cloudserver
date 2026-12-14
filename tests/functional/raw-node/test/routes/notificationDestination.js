@@ -382,7 +382,7 @@ async function deleteCreatedDestinations() {
 // This after hook is at the top level, so Mocha runs it on its root suite:
 // once, after the whole run, not at the end of this file.
 after(() => {
-    assert.deepStrictEqual(cleanUpFailures, [], 'some destinations could not be deleted');
+    assert.deepStrictEqual(cleanUpFailures, [], 'some destinations or buckets could not be deleted');
 });
 
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -895,6 +895,195 @@ describeOn('DeleteNotificationDestination', () => {
         const got = await getDestination(name, lisaCredentials);
         assert.ifError(got.err);
         assert.strictEqual(got.res.body, original.res.body);
+    });
+});
+
+function secondAccountCredentials() {
+    const lisa = getCredentials('lisa');
+    const credentials = { accessKey: lisa.accessKeyId, secretKey: lisa.secretAccessKey };
+    assert.notStrictEqual(credentials.accessKey, authCredentials.accessKey, 'a second account is needed');
+    return credentials;
+}
+
+// A request on a bucket. A body gets its Content-MD5, which the bucket
+// configuration calls need.
+function bucketRequest(method, bucketName, queryObj, requestBody, credentials = authCredentials) {
+    const headers = {};
+    if (requestBody !== undefined) {
+        headers['content-md5'] = crypto.createHash('md5').update(requestBody).digest('base64');
+    }
+    return new Promise(resolve =>
+        makeS3Request(
+            { method, bucket: bucketName, queryObj, headers, requestBody, authCredentials: credentials },
+            (err, res) => resolve({ err, res }),
+        ),
+    );
+}
+
+function notificationXml(...arns) {
+    const rules = arns.map(
+        (arn, i) =>
+            `<QueueConfiguration><Id>rule-${i}</Id><Queue>${arn}</Queue>` +
+            '<Event>s3:ObjectCreated:*</Event></QueueConfiguration>',
+    );
+    return `<NotificationConfiguration>${rules.join('')}</NotificationConfiguration>`;
+}
+
+const putNotification = (bucketName, arns, credentials) =>
+    bucketRequest('PUT', bucketName, { notification: '' }, notificationXml(...arns), credentials);
+const getNotification = bucketName => bucketRequest('GET', bucketName, { notification: '' });
+
+// Every bucket that a test may have created. The name goes in the list
+// before the Create, so that a Create with no answer is removed too.
+let createdBuckets = [];
+
+async function createBucket(bucketName) {
+    createdBuckets.push(bucketName);
+    const result = await bucketRequest('PUT', bucketName);
+    assert.ifError(result.err);
+}
+
+async function deleteCreatedBuckets() {
+    const buckets = createdBuckets;
+    createdBuckets = [];
+    for (const bucketName of buckets) {
+        const { err, res } = await bucketRequest('DELETE', bucketName);
+        if (err && err.code !== 'NoSuchBucket') {
+            cleanUpFailures.push(`bucket ${bucketName}: ${err.code} ${res?.statusCode}`);
+        }
+    }
+}
+
+async function cleanUpBucketsAndDestinations() {
+    await deleteCreatedBuckets();
+    await deleteCreatedDestinations();
+}
+
+// The name of the first global destination of the config, if any.
+const globalDestinationName = () => (config.bucketNotificationDestinations || [])[0]?.resource;
+
+describeOn('PutBucketNotificationConfiguration with a tenant destination', () => {
+    beforeEach(cleanUpBucketsAndDestinations);
+    afterEach(cleanUpBucketsAndDestinations);
+
+    async function bucketAndArn(prefix) {
+        const bucketName = testName(prefix);
+        await createBucket(bucketName);
+        const arn = await createDestinationArn(testName(prefix));
+        return { bucketName, arn };
+    }
+
+    it('should store a destination of the bucket owner, and answer it to Get', async () => {
+        const { bucketName, arn } = await bucketAndArn('attach-owner');
+        assert.ifError((await putNotification(bucketName, [arn])).err);
+        const { err, res } = await getNotification(bucketName);
+        assert.ifError(err);
+        assert.deepStrictEqual(elementValues(res.body, 'Queue'), [arn]);
+    });
+
+    it('should store a global destination and a destination of the bucket owner together', async function both() {
+        const globalName = globalDestinationName();
+        if (!globalName) {
+            // The unit tests cover this case. This config has no global destination.
+            this.skip();
+        }
+        const globalArn = `arn:scality:bucketnotif:::${globalName}`;
+        const { bucketName, arn } = await bucketAndArn('attach-both');
+        assert.ifError((await putNotification(bucketName, [globalArn, arn])).err);
+        const { err, res } = await getNotification(bucketName);
+        assert.ifError(err);
+        assert.deepStrictEqual(elementValues(res.body, 'Queue'), [globalArn, arn]);
+    });
+
+    it('should answer AccessDenied to a destination of another account', async () => {
+        const bucketName = testName('attach-other');
+        await createBucket(bucketName);
+        const name = testName('attach-other');
+        assert.ifError((await createDestination(name, saslSslBody, secondAccountCredentials())).err);
+        const { err, res } = await getDestination(name, secondAccountCredentials());
+        assert.ifError(err);
+        const lisaArn = elementValues(res.body, 'Arn')[0];
+        assertError(await putNotification(bucketName, [lisaArn]), 'AccessDenied', 403);
+        const stored = await getNotification(bucketName);
+        assert.ifError(stored.err);
+        assert.deepStrictEqual(elementValues(stored.res.body, 'Queue'), []);
+    });
+
+    it('should answer InvalidArgument, with the ARN, to a destination that does not exist', async () => {
+        const { bucketName, arn } = await bucketAndArn('attach-missing');
+        const missingArn = arn.replace(/:[^:]*$/, `:${testName('missing')}`);
+        const result = await putNotification(bucketName, [missingArn]);
+        assertError(result, 'InvalidArgument', 400);
+        assert.deepStrictEqual(elementValues(result.res.body, 'ArgumentName1'), [missingArn]);
+        const stored = await getNotification(bucketName);
+        assert.ifError(stored.err);
+        assert.deepStrictEqual(elementValues(stored.res.body, 'Queue'), []);
+    });
+
+    it('should answer NoSuchBucket to a bucket that does not exist', async () => {
+        // The ARN names another account, so the attach gate would refuse it
+        // with AccessDenied. NoSuchBucket proves that the bucket lookup
+        // comes first.
+        const arn = 'arn:scality:bucketnotif::000000000001:orders';
+        assertError(await putNotification(testName('attach-nobucket'), [arn]), 'NoSuchBucket', 404);
+    });
+
+    it('should let a requester that a bucket policy allows attach only a destination of the bucket owner', async () => {
+        const { bucketName, arn } = await bucketAndArn('attach-policy');
+        const lisa = secondAccountCredentials();
+        const lisaName = testName('attach-policy');
+        assert.ifError((await createDestination(lisaName, saslSslBody, lisa)).err);
+        const lisaDestination = await getDestination(lisaName, lisa);
+        assert.ifError(lisaDestination.err);
+        const lisaArn = elementValues(lisaDestination.res.body, 'Arn')[0];
+        const lisaAccount = models.NotificationDestination.parseArn(lisaArn).accountId;
+        const policy = JSON.stringify({
+            Version: '2012-10-17',
+            Statement: [
+                {
+                    Effect: 'Allow',
+                    Principal: { AWS: `arn:aws:iam::${lisaAccount}:root` },
+                    Action: ['s3:PutBucketNotification'],
+                    Resource: [`arn:aws:s3:::${bucketName}`],
+                },
+            ],
+        });
+        assert.ifError((await bucketRequest('PUT', bucketName, { policy: '' }, policy)).err);
+        assert.ifError((await putNotification(bucketName, [arn], lisa)).err);
+        assertError(await putNotification(bucketName, [lisaArn], lisa), 'AccessDenied', 403);
+        const stored = await getNotification(bucketName);
+        assert.ifError(stored.err);
+        assert.deepStrictEqual(elementValues(stored.res.body, 'Queue'), [arn]);
+    });
+});
+
+describeOff('PutBucketNotificationConfiguration with the API off', () => {
+    beforeEach(deleteCreatedBuckets);
+    afterEach(deleteCreatedBuckets);
+
+    it('should accept an ARN with an account by the name of a global destination', async function globalNameOff() {
+        const globalName = globalDestinationName();
+        if (!globalName) {
+            // The unit tests cover this case. This config has no global destination.
+            this.skip();
+        }
+        const bucketName = testName('attach-off');
+        await createBucket(bucketName);
+        const arn = `arn:scality:bucketnotif::123456789012:${globalName}`;
+        assert.ifError((await putNotification(bucketName, [arn])).err);
+    });
+
+    it('should answer InvalidArgument, with the ARN, to an ARN with an account and a name that no global destination uses', async function unknownNameOff() {
+        if (!globalDestinationName()) {
+            // With no global destination list, the answer names no ARN.
+            this.skip();
+        }
+        const bucketName = testName('attach-off-unknown');
+        await createBucket(bucketName);
+        const arn = 'arn:scality:bucketnotif::123456789012:orders';
+        const result = await putNotification(bucketName, [arn]);
+        assertError(result, 'InvalidArgument', 400);
+        assert.deepStrictEqual(elementValues(result.res.body, 'ArgumentName1'), [arn]);
     });
 });
 
