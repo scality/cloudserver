@@ -31,17 +31,67 @@ describe('parseNotificationDestinationApiConfig', () => {
         const parse = block => parseNotificationDestinationApiConfig(block, 'scality');
 
         it('should be off when the block is missing', () => {
-            assert.deepStrictEqual(parse(undefined), { enabled: false, bucketd: null });
+            assert.deepStrictEqual(parse(undefined), { enabled: false, bucketd: null, serviceUserArn: null });
         });
 
         it('should be off when enabled is not set', () => {
-            assert.deepStrictEqual(parse({ bucketd }), { enabled: false, bucketd: null });
+            assert.deepStrictEqual(parse({ bucketd }), { enabled: false, bucketd: null, serviceUserArn: null });
         });
 
         it('should be on with a bootstrap list', () => {
             assert.deepStrictEqual(parse({ enabled: true, bucketd }), {
                 enabled: true,
                 bucketd: { bootstrap: ['localhost:9000'] },
+                serviceUserArn: null,
+            });
+        });
+
+        describe('serviceUserArn', () => {
+            const serviceUserArn = 'arn:aws:iam::123456789012:user/reader';
+
+            it('should accept serviceUserArn as a string', () => {
+                assert.strictEqual(parse({ enabled: true, bucketd, serviceUserArn }).serviceUserArn, serviceUserArn);
+            });
+
+            it('should keep serviceUserArn null when the switch is off', () => {
+                assert.strictEqual(parse({ enabled: false, bucketd, serviceUserArn }).serviceUserArn, null);
+            });
+
+            it('should give serviceUserArn null when the block does not set it', () => {
+                assert.strictEqual(parse({ enabled: true, bucketd }).serviceUserArn, null);
+            });
+
+            it('should refuse a serviceUserArn that is not a string', () => {
+                assert.throws(
+                    () => parse({ enabled: true, bucketd, serviceUserArn: 42 }),
+                    /bad config: notificationDestinationApi: "serviceUserArn" must be a string/,
+                );
+            });
+
+            it('should refuse an empty serviceUserArn', () => {
+                assert.throws(
+                    () => parse({ enabled: true, bucketd, serviceUserArn: '' }),
+                    /bad config: notificationDestinationApi: "serviceUserArn" is not allowed to be empty/,
+                );
+            });
+
+            [true, false].forEach(enabled => {
+                it(`should refuse a null serviceUserArn when enabled is ${enabled}`, () => {
+                    assert.throws(
+                        () => parse({ enabled, bucketd, serviceUserArn: null }),
+                        /bad config: notificationDestinationApi: "serviceUserArn" must be a string/,
+                    );
+                });
+            });
+
+            it('should give the serviceUserArn string when the environment turns the switch on', () => {
+                process.env[envVar] = 'true';
+                assert.strictEqual(parse({ enabled: false, bucketd, serviceUserArn }).serviceUserArn, serviceUserArn);
+            });
+
+            it('should give serviceUserArn null when the environment turns the switch off', () => {
+                process.env[envVar] = 'false';
+                assert.strictEqual(parse({ enabled: true, bucketd, serviceUserArn }).serviceUserArn, null);
             });
         });
 
@@ -83,7 +133,11 @@ describe('parseNotificationDestinationApiConfig', () => {
 
         it('should let the environment turn it off', () => {
             process.env[envVar] = 'false';
-            assert.deepStrictEqual(parse({ enabled: true, bucketd }), { enabled: false, bucketd: null });
+            assert.deepStrictEqual(parse({ enabled: true, bucketd }), {
+                enabled: false,
+                bucketd: null,
+                serviceUserArn: null,
+            });
         });
 
         it('should throw on an environment value other than true or false', () => {
@@ -102,7 +156,11 @@ describe('parseNotificationDestinationApiConfig', () => {
             });
 
             it(`should not read a bootstrap list that is ${desc} when off`, () => {
-                assert.deepStrictEqual(parse({ enabled: false, bucketd: block }), { enabled: false, bucketd: null });
+                assert.deepStrictEqual(parse({ enabled: false, bucketd: block }), {
+                    enabled: false,
+                    bucketd: null,
+                    serviceUserArn: null,
+                });
             });
         });
 
@@ -110,6 +168,7 @@ describe('parseNotificationDestinationApiConfig', () => {
             assert.deepStrictEqual(parse({ enabled: false, bucketd: { bootstrap: 'nonsense' } }), {
                 enabled: false,
                 bucketd: null,
+                serviceUserArn: null,
             });
         });
 
@@ -153,13 +212,23 @@ describe('parseNotificationDestinationApiConfig', () => {
             const parse = block => parseNotificationDestinationApiConfig(block, metadata);
 
             it('should be on with no bucketd block', () => {
-                assert.deepStrictEqual(parse({ enabled: true }), { enabled: true, bucketd: null });
+                assert.deepStrictEqual(parse({ enabled: true }), {
+                    enabled: true,
+                    bucketd: null,
+                    serviceUserArn: null,
+                });
+            });
+
+            it('should accept serviceUserArn as a string', () => {
+                const serviceUserArn = 'arn:aws:iam::123456789012:user/reader';
+                assert.strictEqual(parse({ enabled: true, serviceUserArn }).serviceUserArn, serviceUserArn);
             });
 
             it('should not read the bucketd block', () => {
                 assert.deepStrictEqual(parse({ enabled: true, bucketd: { bootstrap: [] } }), {
                     enabled: true,
                     bucketd: null,
+                    serviceUserArn: null,
                 });
             });
 
@@ -167,6 +236,7 @@ describe('parseNotificationDestinationApiConfig', () => {
                 assert.deepStrictEqual(parse({ enabled: false, bucketd: { bootstrap: 'nonsense' } }), {
                     enabled: false,
                     bucketd: null,
+                    serviceUserArn: null,
                 });
             });
 
@@ -179,7 +249,11 @@ describe('parseNotificationDestinationApiConfig', () => {
 
             it('should let the environment turn it on', () => {
                 process.env[envVar] = 'true';
-                assert.deepStrictEqual(parse({ enabled: false }), { enabled: true, bucketd: null });
+                assert.deepStrictEqual(parse({ enabled: false }), {
+                    enabled: true,
+                    bucketd: null,
+                    serviceUserArn: null,
+                });
             });
 
             it('should throw on an unknown key', () => {
@@ -209,9 +283,13 @@ describe('parseNotificationDestinationApiConfig', () => {
             ['the block is not an object', 'yes'],
             ['enabled is not a boolean', { enabled: 'yes' }],
             ['config.json requests the flag', { enabled: true }],
+            [
+                'config.json requests the flag with a serviceUserArn',
+                { enabled: true, serviceUserArn: 'arn:aws:iam::123456789012:user/reader' },
+            ],
         ].forEach(([desc, block]) => {
             it(`should never throw and stay off, with no warning, when ${desc}`, () => {
-                assert.deepStrictEqual(parse(block), { enabled: false, bucketd: null });
+                assert.deepStrictEqual(parse(block), { enabled: false, bucketd: null, serviceUserArn: null });
                 assert.strictEqual(emitWarning.called, false);
             });
         });
@@ -219,7 +297,11 @@ describe('parseNotificationDestinationApiConfig', () => {
         ['true', 'yes'].forEach(value => {
             it(`should stay off, with no warning, when the environment says ${value}`, () => {
                 process.env[envVar] = value;
-                assert.deepStrictEqual(parse({ enabled: true }), { enabled: false, bucketd: null });
+                assert.deepStrictEqual(parse({ enabled: true }), {
+                    enabled: false,
+                    bucketd: null,
+                    serviceUserArn: null,
+                });
                 assert.strictEqual(emitWarning.called, false);
             });
         });
@@ -230,6 +312,7 @@ describe('parseNotificationDestinationApiConfig', () => {
             assert.deepStrictEqual(parseNotificationDestinationApiConfig({ enabled: true }, 'cdmi'), {
                 enabled: false,
                 bucketd: null,
+                serviceUserArn: null,
             });
         });
     });
@@ -278,7 +361,11 @@ describe('notificationDestinationApi in the config', () => {
             process.env.S3METADATA = metadata;
             const config = new ConfigObject();
             assert.strictEqual(config.backends.metadata, metadata);
-            assert.deepStrictEqual(config.notificationDestinationApi, { enabled: true, bucketd: null });
+            assert.deepStrictEqual(config.notificationDestinationApi, {
+                enabled: true,
+                bucketd: null,
+                serviceUserArn: null,
+            });
         });
     });
 
@@ -287,6 +374,10 @@ describe('notificationDestinationApi in the config', () => {
         process.env.S3METADATA = 'mongodb';
         const config = new ConfigObject();
         assert.strictEqual(config.backends.metadata, 'mongodb');
-        assert.deepStrictEqual(config.notificationDestinationApi, { enabled: false, bucketd: null });
+        assert.deepStrictEqual(config.notificationDestinationApi, {
+            enabled: false,
+            bucketd: null,
+            serviceUserArn: null,
+        });
     });
 });

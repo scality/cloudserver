@@ -1259,3 +1259,178 @@ describeIam('DeleteNotificationDestination by an IAM user allowed on one destina
         assert.ifError((await getDestination(otherName)).err);
     });
 });
+
+const recordReaderName = 'bnaas-record-reader';
+const recordOtherName = 'bnaas-record-other';
+
+// The internal record route answers only on the internal port, and only to
+// the service user that the config names. The tests sign as the IAM user
+// recordReaderName, as config.s3c.json names it. A config that names another
+// service user, such as a deployed one, skips the block.
+const describeInternalRecord =
+    config.internalPort && config.notificationDestinationApi.serviceUserArn?.endsWith(`:user/${recordReaderName}`)
+        ? describeIam
+        : describe.skip;
+
+// Make the two IAM users of the default account that the tests sign with,
+// and return the credentials of each. createIamCaller removes a leftover of
+// the same name first. No test changes these users.
+async function createRecordReaders(iamClient) {
+    return {
+        reader: await createIamCaller(iamClient, recordReaderName),
+        other: await createIamCaller(iamClient, recordOtherName),
+    };
+}
+
+function recordRequest({ method = 'GET', queryObj, credentials, port = config.internalPort, jsonResponse = true }) {
+    return new Promise(resolve =>
+        makeRequest(
+            {
+                authCredentials: credentials,
+                hostname: ipAddress,
+                port,
+                method,
+                path: '/_/bnaas/destination',
+                queryObj,
+                jsonResponse,
+            },
+            (err, res) => resolve({ err, res }),
+        ),
+    );
+}
+
+describeInternalRecord('internal record route', () => {
+    const iamClient = makeIamClient();
+    let readers;
+    let accountId;
+
+    before(async () => {
+        readers = await createRecordReaders(iamClient);
+        const { User } = await iamClient.send(new GetUserCommand({ UserName: recordReaderName }));
+        assert.strictEqual(
+            User.Arn,
+            config.notificationDestinationApi.serviceUserArn,
+            'the default account is not the account of config.notificationDestinationApi.serviceUserArn',
+        );
+        accountId = User.Arn.split(':')[4];
+    });
+
+    after(async () => {
+        await removeIamCaller(iamClient, recordReaderName);
+        await removeIamCaller(iamClient, recordOtherName);
+    });
+
+    beforeEach(deleteCreatedDestinations);
+
+    afterEach(deleteCreatedDestinations);
+
+    it('should answer the record to the service user on the internal port', async () => {
+        const name = testName('record');
+        assert.ifError((await createDestination(name, saslSslBody)).err);
+        const { err, res } = await recordRequest({ queryObj: { accountId, name }, credentials: readers.reader });
+        assert.ifError(err);
+        assert.strictEqual(res.statusCode, 200);
+        const { record } = JSON.parse(res.body);
+        assert.strictEqual(record.Name, name);
+        assert.strictEqual(record.AccountId, accountId);
+        assert.strictEqual(record.Arn, elementValues((await getDestination(name)).res.body, 'Arn')[0]);
+        assert.strictEqual(record.Auth.Sasl.Password, 'secret');
+    });
+
+    it('should answer NoSuchDestination for a deleted destination', async () => {
+        const name = testName('record-deleted');
+        assert.ifError((await createDestination(name, saslSslBody)).err);
+        assert.ifError((await deleteDestination(name)).err);
+        assertError(
+            await recordRequest({ queryObj: { accountId, name }, credentials: readers.reader }),
+            'NoSuchDestination',
+            404,
+        );
+    });
+
+    it('should answer the record of another account, named by accountId', async () => {
+        const lisa = getCredentials('lisa');
+        const lisaCredentials = { accessKey: lisa.accessKeyId, secretKey: lisa.secretAccessKey };
+        assert.notStrictEqual(lisaCredentials.accessKey, authCredentials.accessKey, 'a second account is needed');
+        const name = testName('record-other-account');
+        assert.ifError((await createDestination(name, saslSslBody, lisaCredentials)).err);
+        const own = await getDestination(name, lisaCredentials);
+        assert.ifError(own.err);
+        const [lisaAccountId] = elementValues(own.res.body, 'AccountId');
+        assert.notStrictEqual(lisaAccountId, accountId);
+        const { err, res } = await recordRequest({
+            queryObj: { accountId: lisaAccountId, name },
+            credentials: readers.reader,
+        });
+        assert.ifError(err);
+        assert.strictEqual(res.statusCode, 200);
+        const { record } = JSON.parse(res.body);
+        assert.strictEqual(record.Name, name);
+        assert.strictEqual(record.AccountId, lisaAccountId);
+    });
+
+    it('should answer InvalidURI to the same signed request on the S3 port', async () => {
+        const name = testName('record-s3-port');
+        assert.ifError((await createDestination(name, saslSslBody)).err);
+        assertError(
+            await recordRequest({
+                queryObj: { accountId, name },
+                credentials: readers.reader,
+                port: 8000,
+                jsonResponse: false,
+            }),
+            'InvalidURI',
+            400,
+        );
+    });
+
+    it('should answer AccessDenied to another user', async () => {
+        const name = testName('record-other');
+        assert.ifError((await createDestination(name, saslSslBody)).err);
+        assertError(
+            await recordRequest({ queryObj: { accountId, name }, credentials: readers.other }),
+            'AccessDenied',
+            403,
+        );
+    });
+
+    it('should answer AccessDenied to an unsigned request', async () => {
+        const name = testName('record-unsigned');
+        assert.ifError((await createDestination(name, saslSslBody)).err);
+        assertError(await recordRequest({ queryObj: { accountId, name } }), 'AccessDenied', 403);
+    });
+
+    it('should answer MethodNotAllowed to a POST', async () => {
+        const name = testName('record-post');
+        assertError(
+            await recordRequest({
+                method: 'POST',
+                queryObj: { accountId, name },
+                credentials: readers.reader,
+            }),
+            'MethodNotAllowed',
+            405,
+        );
+    });
+
+    it('should answer InvalidArgument to a short accountId', async () => {
+        const name = testName('record-short-account');
+        assertError(
+            await recordRequest({
+                queryObj: { accountId: '12345', name },
+                credentials: readers.reader,
+            }),
+            'InvalidArgument',
+            400,
+        );
+    });
+
+    it('should answer the record of a name that needs URL encoding', async () => {
+        const name = testName('a b+c');
+        assert.ifError((await createDestination(name, saslSslBody)).err);
+        const { err, res } = await recordRequest({ queryObj: { accountId, name }, credentials: readers.reader });
+        assert.ifError(err);
+        assert.strictEqual(res.statusCode, 200);
+        assert.strictEqual(JSON.parse(res.body).record.Name, name);
+    });
+});
