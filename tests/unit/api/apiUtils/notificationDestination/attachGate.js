@@ -6,6 +6,7 @@ const {
     checkTenantDestinations,
     isTenantArn,
 } = require('../../../../../lib/api/apiUtils/notificationDestination/attachGate');
+const recordStore = require('../../../../../lib/api/apiUtils/notificationDestination/recordStore');
 const vault = require('../../../../../lib/auth/vault');
 const { config } = require('../../../../../lib/Config');
 const { DummyRequestLogger } = require('../../../helpers');
@@ -53,12 +54,14 @@ function makeBucket() {
 describe('notification destination attach gate', () => {
     let destinationApi;
     let getAccountIds;
+    let storeState;
 
-    // The stubs answer as a Vault that knows the bucket owner. A test
-    // changes the answer it needs.
+    // The stubs answer as a Vault that knows the bucket owner and a ready
+    // record store. A test changes the answer it needs.
     beforeEach(() => {
         sinon.restore();
         destinationApi = sinon.stub(config, 'notificationDestinationApi').value({ enabled: true, bucketd: null });
+        storeState = sinon.stub(recordStore, 'state').returns(recordStore.states.READY);
         getAccountIds = sinon.stub(vault, 'getAccountIds').yieldsAsync(null, { [ownerCanonicalId]: ownerAccount });
     });
 
@@ -162,6 +165,51 @@ describe('notification destination attach gate', () => {
             });
         });
 
+        it('should refuse with ServiceUnavailable while the record store has not read its marker', async () => {
+            storeState.returns(recordStore.states.STARTING);
+            await assert.rejects(
+                checkTenantDestinations(configOf(arnOf(ownerAccount, 'orders')), makeBucket(), log),
+                err => {
+                    assert.strictEqual(err.message, 'ServiceUnavailable');
+                    return true;
+                },
+            );
+            sinon.assert.notCalled(getAccountIds);
+        });
+
+        it('should refuse with ServiceUnavailable when the record store is in a state that is not ready', async () => {
+            storeState.returns('stopped');
+            await assert.rejects(
+                checkTenantDestinations(configOf(arnOf(ownerAccount, 'orders')), makeBucket(), log),
+                err => {
+                    assert.strictEqual(err.message, 'ServiceUnavailable');
+                    return true;
+                },
+            );
+            sinon.assert.notCalled(getAccountIds);
+        });
+
+        it('should refuse with NotImplemented when the record store holds an unknown key format', async () => {
+            storeState.returns(recordStore.states.UNKNOWN_FORMAT);
+            await assert.rejects(
+                checkTenantDestinations(configOf(arnOf(ownerAccount, 'orders')), makeBucket(), log),
+                err => {
+                    assert.strictEqual(err.message, 'NotImplemented');
+                    return true;
+                },
+            );
+            sinon.assert.notCalled(getAccountIds);
+        });
+
+        // The gate refuses only when a tenant ARN needs the record store.
+        [recordStore.states.STARTING, recordStore.states.UNKNOWN_FORMAT, 'stopped'].forEach(state => {
+            it(`should accept global ARNs alone while the record store is ${state}`, async () => {
+                storeState.returns(state);
+                await checkTenantDestinations(configOf(globalArn), makeBucket(), log);
+                sinon.assert.notCalled(getAccountIds);
+            });
+        });
+
         it('should skip the global destinations', async () => {
             await checkTenantDestinations(configOf(globalArn, arnOf(ownerAccount, 'orders')), makeBucket(), log);
             sinon.assert.calledOnce(getAccountIds);
@@ -174,6 +222,8 @@ describe('notification destination attach gate', () => {
                 'a tenant destination when the switch is off',
                 () => {
                     destinationApi.value({ enabled: false, bucketd: null });
+                    // The server never starts the record store when the switch is off.
+                    storeState.returns(recordStore.states.STARTING);
                     return configOf(arnOf(otherAccount, 'orders'));
                 },
             ],
