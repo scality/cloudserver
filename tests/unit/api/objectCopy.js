@@ -1613,6 +1613,128 @@ describe('objectCopy checksum recompute on external backends', () => {
     });
 });
 
+describe('objectCopy of encrypted data on an external backend', () => {
+    const plaintext = Buffer.from('encrypted-on-the-backend', 'utf8');
+    const copyKey = 'copyName';
+    const backendCopyKeys = [];
+
+    beforeEach(done => {
+        cleanup();
+        sinon.replace(data.config.backends, 'data', 'multiple');
+        sinon.replace(data.config.locationConstraints['us-east-1'], 'type', 'aws_s3');
+        // Copies the stored bytes as they are, as the backend's own copy does.
+        data.client.copyObject = sinon.fake(
+            (request, destLocationConstraintName, sourceKey, sourceLocationConstraintName, params, conf, log, cb) => {
+                const key = `backend-copy-of-${sourceKey}`;
+                ds[key] = { value: ds[sourceKey].value };
+                backendCopyKeys.push(key);
+                cb(null, { key, dataStoreName: destLocationConstraintName, dataStoreType: 'aws_s3' });
+            },
+        );
+        async.series(
+            [
+                next => bucketPut(authInfo, putDestBucketRequest, log, next),
+                next =>
+                    objectPut(
+                        authInfo,
+                        new DummyRequest(
+                            {
+                                bucketName: destBucketName,
+                                namespace,
+                                objectKey,
+                                headers: { 'x-amz-server-side-encryption': 'aws:kms' },
+                                url: `/${destBucketName}/${objectKey}`,
+                            },
+                            plaintext,
+                        ),
+                        undefined,
+                        log,
+                        next,
+                    ),
+            ],
+            done,
+        );
+    });
+
+    afterEach(() => {
+        sinon.restore();
+        delete data.client.copyObject;
+        backendCopyKeys.splice(0).forEach(key => delete ds[key]);
+        cleanup();
+    });
+
+    function copyWithoutEncryption(destKey, cb, sourceKey = objectKey) {
+        const request = new DummyRequest({
+            bucketName: destBucketName,
+            namespace,
+            objectKey: destKey,
+            headers: { 'x-amz-metadata-directive': 'REPLACE' },
+            url: `/${destBucketName}/${destKey}`,
+            socket: {},
+        });
+        return objectCopy(authInfo, request, destBucketName, sourceKey, undefined, log, err => cb(err));
+    }
+
+    function assertStoredUnencrypted(key, cb) {
+        return metadata.getObjectMD(destBucketName, key, {}, log, (err, md) => {
+            if (err) {
+                return cb(err);
+            }
+            assert.strictEqual(md['x-amz-server-side-encryption'], '');
+            md.location.forEach(location => {
+                assert.strictEqual(location.cipheredDataKey, undefined);
+                assert.deepStrictEqual(ds[location.key].value, plaintext);
+            });
+            return cb();
+        });
+    }
+
+    it('should decrypt the data on a copy without encryption to another key in the same bucket', done => {
+        async.series(
+            [next => copyWithoutEncryption(copyKey, next), next => assertStoredUnencrypted(copyKey, next)],
+            done,
+        );
+    });
+
+    it('should let the backend copy unencrypted data', done => {
+        const plainKey = 'plainName';
+        async.series(
+            [
+                next =>
+                    objectPut(
+                        authInfo,
+                        versioningTestUtils.createPutObjectRequest(destBucketName, plainKey, plaintext),
+                        undefined,
+                        log,
+                        next,
+                    ),
+                next => copyWithoutEncryption(copyKey, next, plainKey),
+            ],
+            err => {
+                assert.ifError(err);
+                assert(data.client.copyObject.calledOnce);
+                done();
+            },
+        );
+    });
+
+    it('should decrypt the data without storing a checksum when checksums are turned off', done => {
+        sinon.replace(config, 'integrityChecks', { enabled: false });
+        async.series(
+            [
+                next => copyWithoutEncryption(copyKey, next),
+                next => assertStoredUnencrypted(copyKey, next),
+                next =>
+                    metadata.getObjectMD(destBucketName, copyKey, {}, log, (err, md) => {
+                        assert.strictEqual(md.checksum, undefined);
+                        next(err);
+                    }),
+            ],
+            done,
+        );
+    });
+});
+
 describe('objectCopy checksum recompute on 0-byte source', () => {
     beforeEach(done => {
         cleanup();
