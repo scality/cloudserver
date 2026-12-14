@@ -308,11 +308,53 @@ describe('notification destination attach gate', () => {
             });
         });
 
-        // A known limit: the matchers of the global destinations compare the
-        // name only, so the events of such an ARN go to the global
-        // destination until backbeat reads the account of the ARN.
-        it('should accept an owner ARN with the name of a global destination when its record exists', async () => {
+        it('should refuse an owner ARN with the name of a global destination, and read no record', async () => {
             sinon.stub(config, 'bucketNotificationDestinations').value([{ resource: 'target1', type: 'dummy' }]);
+            const arn = arnOf(ownerAccount, 'target1');
+            await assert.rejects(
+                checkTenantDestinations(configOf(arnOf(ownerAccount, 'orders'), arn, arn), makeBucket(), log),
+                err => {
+                    assert.strictEqual(err.message, 'InvalidArgument');
+                    assert.deepStrictEqual(err.metadata.get('invalidArguments'), [
+                        { ArgumentName: arn, ArgumentValue: 'The destination name is used by a global destination' },
+                    ]);
+                    return true;
+                },
+            );
+            sinon.assert.notCalled(getDestination);
+        });
+
+        it('should list every ARN with a global name, in the order of the rules', async () => {
+            sinon.stub(config, 'bucketNotificationDestinations').value([
+                { resource: 'target1', type: 'dummy' },
+                { resource: 'target2', type: 'dummy' },
+            ]);
+            const arns = ['target2', 'orders', 'target1'].map(name => arnOf(ownerAccount, name));
+            await assert.rejects(checkTenantDestinations(configOf(...arns), makeBucket(), log), err => {
+                assert.strictEqual(err.message, 'InvalidArgument');
+                assert.deepStrictEqual(
+                    err.metadata.get('invalidArguments').map(entry => entry.ArgumentName),
+                    [arns[0], arns[2]],
+                );
+                return true;
+            });
+            sinon.assert.notCalled(getDestination);
+        });
+
+        it('should refuse an ARN of another account with the name of a global destination with AccessDenied', async () => {
+            sinon.stub(config, 'bucketNotificationDestinations').value([{ resource: 'target1', type: 'dummy' }]);
+            await assert.rejects(
+                checkTenantDestinations(configOf(arnOf(otherAccount, 'target1')), makeBucket(), log),
+                err => {
+                    assert.strictEqual(err.message, 'AccessDenied');
+                    return true;
+                },
+            );
+            sinon.assert.notCalled(getDestination);
+        });
+
+        it('should read the records when the config has no global destination', async () => {
+            sinon.stub(config, 'bucketNotificationDestinations').value(undefined);
             await checkTenantDestinations(configOf(arnOf(ownerAccount, 'target1')), makeBucket(), log);
             sinon.assert.calledOnce(getDestination);
             assert.deepStrictEqual(getDestination.firstCall.args.slice(0, 2), [ownerAccount, 'target1']);

@@ -1020,6 +1020,36 @@ describeOn('PutBucketNotificationConfiguration with a tenant destination', () =>
         assert.deepStrictEqual(elementValues(stored.res.body, 'Queue'), []);
     });
 
+    it('should answer InvalidArgument, with the ARN, to an owner ARN with the name of a global destination', async function globalNameRefused() {
+        const globalName = globalDestinationName();
+        if (!globalName) {
+            // The unit tests cover this case. This config has no global destination.
+            this.skip();
+        }
+        const { bucketName, arn } = await bucketAndArn('attach-global-name');
+        const globalNameArn = arn.replace(/:[^:]*$/, `:${globalName}`);
+        const result = await putNotification(bucketName, [globalNameArn]);
+        assertError(result, 'InvalidArgument', 400);
+        assert.deepStrictEqual(elementValues(result.res.body, 'ArgumentName1'), [globalNameArn]);
+        assert.deepStrictEqual(elementValues(result.res.body, 'ArgumentValue1'), [
+            'The destination name is used by a global destination',
+        ]);
+        const stored = await getNotification(bucketName);
+        assert.ifError(stored.err);
+        assert.deepStrictEqual(elementValues(stored.res.body, 'Queue'), []);
+    });
+
+    it('should answer NoSuchBucket to an owner ARN with the name of a global destination on a missing bucket', async function globalNameNoBucket() {
+        const globalName = globalDestinationName();
+        if (!globalName) {
+            // The unit tests cover this case. This config has no global destination.
+            this.skip();
+        }
+        const arn = await createDestinationArn(testName('attach-global-nobucket'));
+        const globalNameArn = arn.replace(/:[^:]*$/, `:${globalName}`);
+        assertError(await putNotification(testName('attach-global-nobucket'), [globalNameArn]), 'NoSuchBucket', 404);
+    });
+
     it('should answer NoSuchBucket to a bucket that does not exist', async () => {
         // The ARN names another account, so the attach gate would refuse it
         // with AccessDenied. NoSuchBucket proves that the bucket lookup
