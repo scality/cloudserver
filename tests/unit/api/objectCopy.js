@@ -1705,6 +1705,13 @@ describe('objectCopy of encrypted data on an external backend', () => {
         );
     });
 
+    it('should decrypt the data on a self-copy without encryption', done => {
+        async.series(
+            [next => copyWithoutEncryption(objectKey, next), next => assertStoredUnencrypted(objectKey, next)],
+            done,
+        );
+    });
+
     it('should let the backend copy unencrypted data', done => {
         const plainKey = 'plainName';
         async.series(
@@ -2463,6 +2470,30 @@ describe('objectCopy self-copy with SSE', () => {
         );
     }
 
+    function removeEncryptionFromMetadata(md) {
+        /* eslint-disable no-param-reassign */
+        md['x-amz-server-side-encryption'] = '';
+        md['x-amz-server-side-encryption-aws-kms-key-id'] = '';
+        /* eslint-enable no-param-reassign */
+    }
+
+    // Puts the object encrypted under masterKey, then removes the encryption
+    // from the object metadata and records masterKey on every location. Before
+    // CLDSRV-1072, a self-copy without SSE headers in a bucket without default
+    // encryption left objects in this state: it changed only the metadata. The
+    // code no longer produces it.
+    function putObjectEncryptedOnlyInLocations(masterKey, cb) {
+        return putObject(kmsHeaders(masterKey), err => {
+            if (err) {
+                return cb(err);
+            }
+            return updateObjectMD(md => {
+                removeEncryptionFromMetadata(md);
+                recordKeyOnLocations(md, masterKey);
+            }, cb);
+        });
+    }
+
     function createKeys(count, cb) {
         return async.timesSeries(count, (n, next) => createKey(next), cb);
     }
@@ -2739,6 +2770,61 @@ describe('objectCopy self-copy with SSE', () => {
         );
     });
 
+    // Asserts the object metadata says the object is not encrypted.
+    function assertMetadataUnencrypted(cb) {
+        return getObjectMD((err, md) => {
+            assert.ifError(err);
+            assert.strictEqual(md['x-amz-server-side-encryption'], '');
+            assert.strictEqual(md['x-amz-server-side-encryption-aws-kms-key-id'], '');
+            cb();
+        });
+    }
+
+    it('should decrypt the data when the copy is not encrypted', done => {
+        async.waterfall(
+            [
+                next => createKey(next),
+                (keyArn, next) => putObject(kmsHeaders(keyArn), next),
+                next => getLocations(next),
+                (locationsBefore, next) => selfCopy(replaceMetadataHeaders, err => next(err, locationsBefore)),
+            ],
+            (err, locationsBefore) => {
+                assert.ifError(err);
+                assertMetadataUnencrypted(() => assertDataRewritten(locationsBefore, done, { encrypted: false }));
+            },
+        );
+    });
+
+    it('should decrypt the data when the bucket key is not default encryption', done => {
+        async.waterfall(
+            [
+                // Without a key ID, the put creates a bucket key that applies
+                // only to requests asking for encryption.
+                next => putObject({ 'x-amz-server-side-encryption': 'aws:kms' }, next),
+                next => getLocations(next),
+                (locationsBefore, next) => selfCopy(replaceMetadataHeaders, err => next(err, locationsBefore)),
+            ],
+            (err, locationsBefore) => {
+                assert.ifError(err);
+                assertMetadataUnencrypted(() => assertDataRewritten(locationsBefore, done, { encrypted: false }));
+            },
+        );
+    });
+
+    it('should decrypt the data of an object whose metadata says it is not encrypted', done => {
+        async.waterfall(
+            [
+                next => createKey(next),
+                (keyArn, next) => putObjectEncryptedOnlyInLocations(keyArn, next),
+                (locationsBefore, next) => selfCopy(replaceMetadataHeaders, err => next(err, locationsBefore)),
+            ],
+            (err, locationsBefore) => {
+                assert.ifError(err);
+                assertMetadataUnencrypted(() => assertDataRewritten(locationsBefore, done, { encrypted: false }));
+            },
+        );
+    });
+
     describe('which master key decrypts the data', () => {
         // The test first sets up an object that a self-copy must refuse. Runs
         // the self-copy, and asserts it failed and changed neither the metadata
@@ -2824,14 +2910,18 @@ describe('objectCopy self-copy with SSE', () => {
                     // metadata names metadataMasterKey.
                     // Self-copies made before CLDSRV-910 left objects in this state.
                     ([dataMasterKey, metadataMasterKey], next) =>
-                        putObjectWithKeys({ dataMasterKey, metadataMasterKey, recordedMasterKey: dataMasterKey }, err =>
-                            next(err, dataMasterKey),
+                        putObjectWithKeys(
+                            { dataMasterKey, metadataMasterKey, recordedMasterKey: metadataMasterKey },
+                            err => next(err, dataMasterKey),
                         ),
-                    // A copy without SSE removes the encryption from the
-                    // metadata, but the data stays encrypted.
-                    (dataMasterKey, next) => selfCopy(replaceMetadataHeaders, err => next(err, dataMasterKey)),
+                    // The encryption is also removed from the metadata, and the
+                    // locations still record metadataMasterKey. Before
+                    // CLDSRV-1072, a self-copy without SSE headers in a bucket
+                    // without default encryption left objects in this state.
                     (dataMasterKey, next) =>
-                        getLocations((err, locationsBefore) => next(err, dataMasterKey, locationsBefore)),
+                        updateObjectMD(removeEncryptionFromMetadata, (err, locationsBefore) =>
+                            next(err, dataMasterKey, locationsBefore),
+                        ),
                     // The copy asks for dataMasterKey: the data is already
                     // under it, so only the metadata changes.
                     (dataMasterKey, locationsBefore, next) =>
@@ -2859,6 +2949,30 @@ describe('objectCopy self-copy with SSE', () => {
                     // The copy tries metadataMasterKey and destMasterKey, and
                     // neither decrypts the data.
                     (destMasterKey, next) => selfCopyLeavesObjectUnchanged(kmsHeaders(destMasterKey), next),
+                ],
+                (err, copyErr) => {
+                    assert.ifError(err);
+                    assert(copyErr.is.InternalError, `expected InternalError, got ${copyErr}`);
+                    done();
+                },
+            );
+        });
+
+        it('should refuse an unencrypted copy when no key decrypts the data', done => {
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    // The data is encrypted under dataMasterKey, but neither
+                    // the metadata nor the locations name it.
+                    // Self-copies made before CLDSRV-910 left objects in this state.
+                    ([dataMasterKey, metadataMasterKey], next) =>
+                        putObjectWithKeys(
+                            { dataMasterKey, metadataMasterKey, recordedMasterKey: metadataMasterKey },
+                            err => next(err),
+                        ),
+                    // The copy decrypts the data, but metadataMasterKey does not
+                    // decrypt it.
+                    next => selfCopyLeavesObjectUnchanged(replaceMetadataHeaders, next),
                 ],
                 (err, copyErr) => {
                     assert.ifError(err);
@@ -3361,9 +3475,15 @@ describe('_mustRewriteData', () => {
 
     const encryptedLocation = masterKeyId => ({ key: 1, cipheredDataKey: 'ZGF0YWtleQ==', masterKeyId });
 
-    it('should not re-encrypt when the destination is not encrypted', () => {
+    it('should not rewrite unencrypted data when the destination is not encrypted', () => {
         assert.strictEqual(mustRewriteData([{ key: 1 }], null, log), false);
         assert.strictEqual(mustRewriteData([{ key: 1 }], {}, log), false);
+    });
+
+    it('should rewrite encrypted data when the destination is not encrypted', () => {
+        const locations = [{ key: 1 }, encryptedLocation(keyArn)];
+        assert.strictEqual(mustRewriteData(locations, null, log), true);
+        assert.strictEqual(mustRewriteData(locations, {}, log), true);
     });
 
     it('should not re-encrypt a zero-byte object', () => {
