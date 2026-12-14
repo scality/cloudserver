@@ -3206,8 +3206,8 @@ describe('objectCopy self-copy with SSE', () => {
     });
 });
 
-describe('_mustReencryptData', () => {
-    const mustReencryptData = objectCopy._mustReencryptData;
+describe('_mustRewriteData', () => {
+    const mustRewriteData = objectCopy._mustRewriteData;
     let keyArn;
     let otherKeyArn;
 
@@ -3227,39 +3227,39 @@ describe('_mustReencryptData', () => {
     const encryptedLocation = masterKeyId => ({ key: 1, cipheredDataKey: 'ZGF0YWtleQ==', masterKeyId });
 
     it('should not re-encrypt when the destination is not encrypted', () => {
-        assert.strictEqual(mustReencryptData([{ key: 1 }], null, log), false);
-        assert.strictEqual(mustReencryptData([{ key: 1 }], {}, log), false);
+        assert.strictEqual(mustRewriteData([{ key: 1 }], null, log), false);
+        assert.strictEqual(mustRewriteData([{ key: 1 }], {}, log), false);
     });
 
     it('should not re-encrypt a zero-byte object', () => {
-        assert.strictEqual(mustReencryptData([], { algorithm: 'AES256', masterKeyId: keyArn }, log), false);
+        assert.strictEqual(mustRewriteData([], { algorithm: 'AES256', masterKeyId: keyArn }, log), false);
     });
 
     it('should re-encrypt a legacy string location', () => {
         assert.strictEqual(
-            mustReencryptData([{ key: 'legacyKey' }], { algorithm: 'AES256', masterKeyId: keyArn }, log),
+            mustRewriteData([{ key: 'legacyKey' }], { algorithm: 'AES256', masterKeyId: keyArn }, log),
             true,
         );
     });
 
     it('should not re-encrypt when every location is under the destination key', () => {
         const locations = [encryptedLocation(keyArn), encryptedLocation(keyArn)];
-        assert.strictEqual(mustReencryptData(locations, { algorithm: 'aws:kms', masterKeyId: keyArn }, log), false);
+        assert.strictEqual(mustRewriteData(locations, { algorithm: 'aws:kms', masterKeyId: keyArn }, log), false);
     });
 
     it('should re-encrypt when one location is under another key', () => {
         const locations = [encryptedLocation(keyArn), encryptedLocation(otherKeyArn)];
-        assert.strictEqual(mustReencryptData(locations, { algorithm: 'aws:kms', masterKeyId: keyArn }, log), true);
+        assert.strictEqual(mustRewriteData(locations, { algorithm: 'aws:kms', masterKeyId: keyArn }, log), true);
     });
 
     it('should prefer the configured key of the destination', () => {
         const sse = { algorithm: 'aws:kms', masterKeyId: keyArn, configuredMasterKeyId: otherKeyArn };
-        assert.strictEqual(mustReencryptData([encryptedLocation(keyArn)], sse, log), true);
-        assert.strictEqual(mustReencryptData([encryptedLocation(otherKeyArn)], sse, log), false);
+        assert.strictEqual(mustRewriteData([encryptedLocation(keyArn)], sse, log), true);
+        assert.strictEqual(mustRewriteData([encryptedLocation(otherKeyArn)], sse, log), false);
     });
 
     it('should re-encrypt when the destination has no key', () => {
-        assert.strictEqual(mustReencryptData([encryptedLocation(keyArn)], { algorithm: 'AES256' }, log), true);
+        assert.strictEqual(mustRewriteData([encryptedLocation(keyArn)], { algorithm: 'AES256' }, log), true);
     });
 });
 
