@@ -76,5 +76,15 @@ describe('Object self-copy with encryption', () => {
             });
             await assertReadable(sourceKeyId);
         });
+
+        it('should return the body without encryption headers after a copy without encryption headers', async () => {
+            await putEncrypted(bucket, key);
+            const res = await selfCopy({ MetadataDirective: 'REPLACE', Metadata: { updated: 'true' } });
+            assert.strictEqual(res.ServerSideEncryption, undefined);
+            const get = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+            assert.strictEqual(await get.Body.transformToString(), body);
+            assert.strictEqual(get.ServerSideEncryption, undefined);
+            assert.strictEqual(get.SSEKMSKeyId, undefined);
+        });
     });
 });
