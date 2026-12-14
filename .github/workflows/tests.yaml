@@ -727,6 +727,11 @@ jobs:
         run: |-
           set -o pipefail;
           yarn run ft_awssdk_objects_misc | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_awssdk_objects_misc.log
+      - name: Run Object Lock conformance tests
+        if: matrix.shard == 1
+        run: |-
+          set -o pipefail;
+          yarn run ft_object_lock | tee /tmp/artifacts/${{ env.JOB_NAME }}/ft_object_lock.log
       - name: Run cloudserver-version tests
         if: matrix.shard == 2
         run: |-
