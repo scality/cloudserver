@@ -2991,8 +2991,8 @@ describe('objectCopy self-copy with SSE', () => {
                                 if (err) {
                                     return next(err);
                                 }
-                                return parseString(xml, (err, json) =>
-                                    next(err, json && json.CopyPartResult.ETag[0].replace(/"/g, '')),
+                                return parseString(xml, (err, result) =>
+                                    next(err, result && result.CopyPartResult.ETag[0].replace(/"/g, '')),
                                 );
                             },
                         );
