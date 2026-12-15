@@ -2963,7 +2963,7 @@ describe('objectCopy self-copy with SSE', () => {
                 ],
                 (err, copyErr) => {
                     assert.ifError(err);
-                    assert(copyErr.is.InternalError, `expected InternalError, got ${copyErr}`);
+                    assert.strictEqual(copyErr.message, 'InternalError');
                     done();
                 },
             );
