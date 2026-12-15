@@ -124,6 +124,16 @@ describe('getNotificationConfiguration with tenant destinations', () => {
             );
         });
 
+        it('should leave a tenant ARN with the name of a global destination to the attach gate', () => {
+            const arn = tenantArn('target1');
+            const notifConfig = getNotificationConfiguration(xmlOf(tenantArn('orders'), arn));
+            assert.strictEqual(notifConfig.error, undefined);
+            assert.deepStrictEqual(
+                notifConfig.queueConfig.map(rule => rule.queueArn),
+                [tenantArn('orders'), arn],
+            );
+        });
+
         it('should need no global destination for a configuration of tenant ARNs only', () => {
             globalDestinations.value(undefined);
             const notifConfig = getNotificationConfiguration(xmlOf(tenantArn('orders'), tenantArn('audit')));
