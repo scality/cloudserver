@@ -1614,24 +1614,14 @@ describe('objectCopy checksum recompute on external backends', () => {
 });
 
 describe('objectCopy of encrypted data on an external backend', () => {
-    const prevConfigBackendsData = data.config.backends.data;
-    const prevConfigLocationConstraint = data.config.locationConstraints['us-east-1'].type;
     const plaintext = Buffer.from('encrypted-on-the-backend', 'utf8');
     const copyKey = 'copyName';
     const backendCopyKeys = [];
 
-    before(() => {
-        data.config.backends.data = 'multiple';
-        data.config.locationConstraints['us-east-1'].type = 'aws_s3';
-    });
-
-    after(() => {
-        data.config.backends.data = prevConfigBackendsData;
-        data.config.locationConstraints['us-east-1'].type = prevConfigLocationConstraint;
-    });
-
     beforeEach(done => {
         cleanup();
+        sinon.replace(data.config.backends, 'data', 'multiple');
+        sinon.replace(data.config.locationConstraints['us-east-1'], 'type', 'aws_s3');
         // Copies the stored bytes as they are, as the backend's own copy does.
         data.client.copyObject = sinon.fake(
             (request, destLocationConstraintName, sourceKey, sourceLocationConstraintName, params, conf, log, cb) => {
@@ -1667,6 +1657,7 @@ describe('objectCopy of encrypted data on an external backend', () => {
     });
 
     afterEach(() => {
+        sinon.restore();
         delete data.client.copyObject;
         backendCopyKeys.splice(0).forEach(key => delete ds[key]);
         cleanup();
@@ -1735,8 +1726,7 @@ describe('objectCopy of encrypted data on an external backend', () => {
     });
 
     it('should decrypt the data without storing a checksum when checksums are turned off', done => {
-        const originalIntegrityChecks = config.integrityChecks;
-        config.integrityChecks = { enabled: false };
+        sinon.replace(config, 'integrityChecks', { enabled: false });
         async.series(
             [
                 next => copyWithoutEncryption(copyKey, next),
@@ -1747,10 +1737,7 @@ describe('objectCopy of encrypted data on an external backend', () => {
                         next(err);
                     }),
             ],
-            err => {
-                config.integrityChecks = originalIntegrityChecks;
-                done(err);
-            },
+            done,
         );
     });
 });
