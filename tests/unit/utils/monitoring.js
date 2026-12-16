@@ -171,4 +171,35 @@ describe('Monitoring: endpoint', () => {
         assert(metrics.includes('\ns3_cloudserver_quota_buckets_count 3'));
         assert(metrics.includes('\ns3_cloudserver_quota_accounts_count 4'));
     });
+
+    it('should report the number of buckets of each application from crrCacheToProm', async () => {
+        monitoring.crrCacheToProm({
+            getObjectCount: { buckets: 3, objects: 0, bucketsByApplication: { Commvault: 2, Kasten: 1 } },
+        });
+        monitoring.crrCacheToProm({
+            getObjectCount: { buckets: 3, objects: 0, bucketsByApplication: { Commvault: 3 } },
+        });
+
+        await fetchMetrics({ method: 'GET', url: '/metrics' }, res);
+        const metrics = res.end.args[0][0];
+
+        assert(metrics.includes('\ns3_cloudserver_application_buckets_count{application="Commvault"} 3'));
+        assert(!metrics.includes('application="Kasten"'), 'an application no longer reported is still exposed');
+    });
+
+    it('should skip an application count that is not a number', async () => {
+        monitoring.crrCacheToProm({
+            getObjectCount: {
+                buckets: 2,
+                objects: 0,
+                bucketsByApplication: { Commvault: 1, constructor: 'not a count' },
+            },
+        });
+
+        await fetchMetrics({ method: 'GET', url: '/metrics' }, res);
+        const metrics = res.end.args[0][0];
+
+        assert(metrics.includes('\ns3_cloudserver_application_buckets_count{application="Commvault"} 1'));
+        assert(!metrics.includes('application="constructor"'));
+    });
 });
