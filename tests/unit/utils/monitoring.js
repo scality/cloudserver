@@ -183,8 +183,8 @@ describe('Monitoring: endpoint', () => {
         await fetchMetrics({ method: 'GET', url: '/metrics' }, res);
         const metrics = res.end.args[0][0];
 
-        assert(metrics.includes('\ns3_cloudserver_application_buckets_count{application="Commvault"} 3'));
-        assert(!metrics.includes('application="Kasten"'), 'an application no longer reported is still exposed');
+        assert.match(metrics, /\ns3_cloudserver_application_buckets_count\{application="Commvault"\} 3\n/);
+        assert.doesNotMatch(metrics, /application="Kasten"/, 'an application no longer reported is still exposed');
     });
 
     it('should skip an application count that is not a number', async () => {
@@ -199,7 +199,7 @@ describe('Monitoring: endpoint', () => {
         await fetchMetrics({ method: 'GET', url: '/metrics' }, res);
         const metrics = res.end.args[0][0];
 
-        assert(metrics.includes('\ns3_cloudserver_application_buckets_count{application="Commvault"} 1'));
-        assert(!metrics.includes('application="constructor"'));
+        assert.match(metrics, /\ns3_cloudserver_application_buckets_count\{application="Commvault"\} 1\n/);
+        assert.doesNotMatch(metrics, /application="constructor"/);
     });
 });
