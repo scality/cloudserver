@@ -660,7 +660,7 @@ describe('listLifecycleOrphanDeleteMarkers with null versions', () => {
             .then(() => next())
             .catch(next);
 
-    before(done => {
+    beforeEach(done => {
         const versionIds = {};
         return async.series(
             [
@@ -725,7 +725,7 @@ describe('listLifecycleOrphanDeleteMarkers with null versions', () => {
         );
     });
 
-    after(async () => {
+    afterEach(async () => {
         await removeAllVersionsPromise({ Bucket: nullVersionBucket });
         await s3.send(new DeleteBucketCommand({ Bucket: nullVersionBucket }));
     });
@@ -798,12 +798,13 @@ describe('listLifecycleOrphanDeleteMarkers with null versions', () => {
 
     it('should return the second and last truncate list of null orphan delete markers', done => {
         const prefix = 'null-dm';
+        const marker = 'null-dm-0';
 
         makeBackbeatRequest(
             {
                 method: 'GET',
                 bucket: nullVersionBucket,
-                queryObj: { 'list-type': 'orphan', prefix, 'max-keys': '1', marker: 'null-dm-0' },
+                queryObj: { 'list-type': 'orphan', prefix, 'max-keys': '1', marker },
                 authCredentials: credentials,
             },
             (err, response) => {
@@ -813,7 +814,7 @@ describe('listLifecycleOrphanDeleteMarkers with null versions', () => {
                 const data = JSON.parse(response.body);
                 assert.strictEqual(data.IsTruncated, false);
                 assert(!data.NextMarker);
-                assert.strictEqual(data.Marker, 'null-dm-0');
+                assert.strictEqual(data.Marker, marker);
                 assert.strictEqual(data.MaxKeys, 1);
                 assert.strictEqual(data.MaxScannedLifecycleListingEntries, config.maxScannedLifecycleListingEntries);
                 assert.strictEqual(data.Prefix, prefix);
