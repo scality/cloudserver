@@ -218,6 +218,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - &dockerhub-login
+        name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: '${{ secrets.DOCKERHUB_LOGIN }}'
+          password: '${{ secrets.DOCKERHUB_PASSWORD }}'
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -372,6 +379,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ github.token }}
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
@@ -439,6 +447,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup server access logs file and directory
@@ -507,6 +516,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup server access logs file and directory
@@ -581,6 +591,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup matrix job artifacts directory
@@ -646,6 +657,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
@@ -727,6 +739,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ github.token }}
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup matrix job artifacts directory
@@ -850,6 +863,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
@@ -906,6 +920,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Setup CI services
@@ -966,6 +981,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Copy KMIP certs
@@ -1041,6 +1057,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: 3.9
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       # tcpdump is already present on the runner image, and the apt mirrors are
@@ -1154,6 +1171,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ github.token }}
+      - *dockerhub-login
       - name: Setup CI environment
         uses: ./.github/actions/setup-ci
       - name: Copy KMIP certs
