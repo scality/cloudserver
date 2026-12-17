@@ -80,7 +80,8 @@ describe('putBucketObjectLock API', () => {
                 bucket.setPullReplicationSinks({ 'dr-1': {} });
                 metadata.updateBucket(bucketName, bucket, log, err => {
                     assert.ifError(err);
-                    bucketPutObjectLock(authInfo, putObjLockRequest, log, err => {
+                    const request = { ...putObjLockRequest, apiMethod: 'bucketPutObjectLock' };
+                    bucketPutObjectLock(authInfo, request, log, err => {
                         assert.strictEqual(err?.message, 'InvalidBucketState');
                         return metadata.getBucket(bucketName, log, (err, bucket) => {
                             assert.ifError(err);
