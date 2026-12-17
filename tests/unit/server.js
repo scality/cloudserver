@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const sinon = require('sinon');
+const cluster = require('cluster');
 const { EventEmitter, once } = require('events');
 const http = require('http');
 const https = require('https');
@@ -342,6 +343,28 @@ describe('S3Server shutdown', () => {
 
         await server.cleanUp('SIGTERM');
         sinon.assert.callOrder(apiServer.close, metricsServer.close, accessLoggerClose, tracingCloseStub, exitStub);
+    });
+
+    it('should stop workers before closing metrics servers in cluster primary', async () => {
+        const metricsServer = fakeServer();
+        server.metricsServers = [metricsServer];
+        server.cluster = true;
+        server.worker = undefined;
+
+        const makeWorker = () => {
+            const worker = new EventEmitter();
+            worker.isDead = () => false;
+            worker.process = { kill: sinon.stub().callsFake(() => setImmediate(() => worker.emit('exit'))) };
+            return worker;
+        };
+        const workers = { 1: makeWorker(), 2: makeWorker() };
+        sinon.stub(cluster, 'workers').value(workers);
+
+        await server.cleanUp('SIGTERM');
+        sinon.assert.calledOnceWithExactly(workers[1].process.kill, 'SIGTERM');
+        sinon.assert.calledOnceWithExactly(workers[2].process.kill, 'SIGTERM');
+        sinon.assert.callOrder(workers[1].process.kill, metricsServer.close, exitStub);
+        assert.strictEqual(exitStub.firstCall.args[0], 0);
     });
 
     it('should flush OTEL via tracing.close before process.exit(0) on cleanUp', async () => {
