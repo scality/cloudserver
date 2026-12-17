@@ -2812,6 +2812,103 @@ describe('objectCopy self-copy with SSE', () => {
         );
     });
 
+    function assertMetadataEncrypted(keyArn, cb) {
+        return getObjectMD((err, md) => {
+            assert.ifError(err);
+            assert.strictEqual(md['x-amz-server-side-encryption'], 'aws:kms');
+            assert.strictEqual(md['x-amz-server-side-encryption-aws-kms-key-id'], keyArn);
+            cb();
+        });
+    }
+
+    // Self-copies an encrypted object without SSE headers, and asserts the
+    // copy kept the data and its encryption.
+    function selfCopyKeepsDataAndEncryption(done) {
+        return async.waterfall(
+            [
+                next => createKey(next),
+                (keyArn, next) => putObject(kmsHeaders(keyArn), err => next(err, keyArn)),
+                (keyArn, next) => getLocations((err, locationsBefore) => next(err, keyArn, locationsBefore)),
+                (keyArn, locationsBefore, next) =>
+                    selfCopy(replaceMetadataHeaders, err => next(err, keyArn, locationsBefore)),
+            ],
+            (err, keyArn, locationsBefore) => {
+                assert.ifError(err);
+                assertMetadataEncrypted(keyArn, () => assertDataKept(locationsBefore, done));
+            },
+        );
+    }
+
+    describe('on an AWS location without versioning', () => {
+        beforeEach(() => {
+            sinon.replace(data.config.backends, 'data', 'multiple');
+            sinon.replace(data.config.locationConstraints['us-east-1'], 'type', 'aws_s3');
+            sinon.replace(data.config.locationConstraints['us-east-1'].details, 'supportsVersioning', false);
+        });
+
+        afterEach(() => sinon.restore());
+
+        it('should keep the data and its encryption when the copy is not encrypted', done =>
+            selfCopyKeepsDataAndEncryption(done));
+    });
+
+    describe('on a location without versioning', () => {
+        beforeEach(() => {
+            sinon.replace(data.config.backends, 'data', 'multiple');
+            sinon.replace(data.config.locationConstraints['us-east-1'], 'type', 'azure');
+        });
+
+        afterEach(() => sinon.restore());
+
+        it('should keep the data and its encryption when the copy is not encrypted', done =>
+            selfCopyKeepsDataAndEncryption(done));
+
+        it('should keep the data and restore its encryption in the metadata of an object whose metadata says it is not encrypted', done => {
+            async.waterfall(
+                [
+                    next => createKey(next),
+                    (keyArn, next) =>
+                        putObjectEncryptedOnlyInLocations(keyArn, (err, locationsBefore) =>
+                            next(err, keyArn, locationsBefore),
+                        ),
+                    (keyArn, locationsBefore, next) =>
+                        selfCopy(replaceMetadataHeaders, err => next(err, keyArn, locationsBefore)),
+                ],
+                (err, keyArn, locationsBefore) => {
+                    assert.ifError(err);
+                    assertMetadataEncrypted(keyArn, () => assertDataKept(locationsBefore, done));
+                },
+            );
+        });
+
+        it('should keep the data and name the key it is encrypted under in the metadata of an object whose metadata names another key, when the copy recomputes the checksum', done => {
+            async.waterfall(
+                [
+                    next => createKeys(2, next),
+                    // The data is encrypted under dataMasterKey, which its
+                    // locations record, but the metadata names
+                    // metadataMasterKey.
+                    // Self-copies made before CLDSRV-910 left objects in this state.
+                    ([dataMasterKey, metadataMasterKey], next) =>
+                        putObjectWithKeys(
+                            { dataMasterKey, metadataMasterKey, recordedMasterKey: dataMasterKey },
+                            (err, locationsBefore) => next(err, dataMasterKey, locationsBefore),
+                        ),
+                    // Recomputing the checksum makes the copy check which key
+                    // decrypts the data.
+                    (dataMasterKey, locationsBefore, next) =>
+                        selfCopy({ ...replaceMetadataHeaders, 'x-amz-checksum-algorithm': 'SHA256' }, err =>
+                            next(err, dataMasterKey, locationsBefore),
+                        ),
+                ],
+                (err, dataMasterKey, locationsBefore) => {
+                    assert.ifError(err);
+                    assertMetadataEncrypted(dataMasterKey, () => assertDataKept(locationsBefore, done));
+                },
+            );
+        });
+    });
+
     describe('which master key decrypts the data', () => {
         // The test first sets up an object that a self-copy must refuse. Runs
         // the self-copy, and asserts it failed and changed neither the metadata
