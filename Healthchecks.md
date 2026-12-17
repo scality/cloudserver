@@ -20,6 +20,35 @@ Bad Request due to unsupported HTTP methods
 
 Request is not allowed due to IP restriction
 
+## Shutdown
+
+When the server receives `SIGTERM` (or `SIGINT`, `SIGHUP`, `SIGQUIT`), it
+drains before exiting:
+
+- the readiness checks (`/ready`, and `/_/healthcheck` when enabled) return
+  `503 Service Unavailable`, while `/live` keeps succeeding;
+- responses carry `Connection: close`, so that clients reconnect, possibly to
+  another instance;
+- the server keeps listening for `shutdown.delayMS`, giving load balancers time
+  to stop sending it new connections;
+- it then stops listening and waits for the requests in flight, for at most
+  `shutdown.timeoutMS` if set, after which the remaining connections are closed;
+- finally, access logs and traces are flushed, and the process exits.
+
+```json
+{
+    "shutdown": {
+        "delayMS": 10000,
+        "timeoutMS": 30000
+    }
+}
+```
+
+Both default to 0: no delay, and no timeout. They can also be set with the
+`S3_SHUTDOWN_DELAY_MS` and `S3_SHUTDOWN_TIMEOUT_MS` environment variables. The
+delay and the drain must fit in the time given to the process to stop, e.g.
+`terminationGracePeriodSeconds` on Kubernetes.
+
 ## Stats
 
 The healthcheck route's successful response (200 OK) is appended with
