@@ -1,6 +1,8 @@
 const assert = require('assert');
 const sinon = require('sinon');
 const { Readable } = require('stream');
+const { promisify } = require('util');
+const { BucketInfo } = require('arsenal').models;
 
 const {
     buildSourcePartsStream,
@@ -8,6 +10,8 @@ const {
 } = require('../../../../../lib/api/apiUtils/object/sourceChecksum');
 const dataWrapper = require('../../../../../lib/data/wrapper');
 const { algorithms } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
+const kms = require('../../../../../lib/kms/wrapper');
+const { parseBucketEncryptionHeaders } = require('../../../../../lib/api/apiUtils/bucket/bucketEncryption');
 const { DummyRequestLogger } = require('../../../helpers');
 
 const log = new DummyRequestLogger();
@@ -42,8 +46,8 @@ function computeChecksum(dataLocator, algorithm) {
 describe('sourceChecksum util', () => {
     beforeEach(() => {
         // Emulate the two data.get shapes buildSourcePartsStream relies on:
-        // azure writes part bytes into the provided writable; every other
-        // backend returns a Readable through the callback.
+        // azure writes part bytes into the provided writable and hands it
+        // back; every other backend returns a Readable through the callback.
         sinon.stub(dataWrapper.data, 'get').callsFake((p, writable, log2, cb) => {
             if (p.getError) {
                 return cb(p.getError);
@@ -51,7 +55,7 @@ describe('sourceChecksum util', () => {
             const bytes = Buffer.from(p.value || '');
             if (p.dataStoreType === 'azure') {
                 process.nextTick(() => writable.end(bytes));
-                return cb(null);
+                return cb(null, writable);
             }
             const rs = new Readable({ read() {} });
             // Push after the caller has wired up listeners + pipe in its callback.
@@ -161,5 +165,48 @@ describe('sourceChecksum util', () => {
                 done();
             });
         });
+    });
+});
+
+describe('buildSourcePartsStream on encrypted azure data', () => {
+    const plaintext = 'azure plaintext';
+
+    // Encrypt the plaintext as a PutObject does, and return the part that
+    // stores it on an Azure location.
+    async function encryptedAzurePart() {
+        const bucketMD = new BucketInfo('bucket', 'ownerId', 'ownerName', new Date().toJSON());
+        const sseConfig = parseBucketEncryptionHeaders({ 'x-amz-scal-server-side-encryption': 'AES256' });
+        const sseInfo = await promisify(kms.bucketLevelEncryption.bind(kms))(bucketMD, sseConfig, log);
+        const cipherBundle = await promisify(kms.createCipherBundle.bind(kms))(sseInfo, log);
+        const ciphertext = await new Promise((resolve, reject) => {
+            collect(cipherBundle.cipher, (err, buf) => (err ? reject(err) : resolve(buf)));
+            cipherBundle.cipher.end(plaintext);
+        });
+        return part('a', ciphertext, {
+            dataStoreType: 'azure',
+            dataStoreName: 'azurebackend',
+            cryptoScheme: cipherBundle.cryptoScheme,
+            masterKeyId: cipherBundle.masterKeyId,
+            cipheredDataKey: cipherBundle.cipheredDataKey,
+        });
+    }
+
+    beforeEach(() => {
+        // As the Azure client does: write the blob into the writable that
+        // data.get is given, and hand that writable back.
+        sinon.stub(dataWrapper.data.client, 'get').callsFake((objectGetInfo, range, reqUids, cb) => {
+            process.nextTick(() => objectGetInfo.response.end(objectGetInfo.value));
+            return cb(null, objectGetInfo.response);
+        });
+    });
+
+    afterEach(() => sinon.restore());
+
+    it('should serve the decrypted data', async () => {
+        const locator = [await encryptedAzurePart()];
+        const buf = await new Promise((resolve, reject) => {
+            collect(buildSourcePartsStream(locator, log), (err, data) => (err ? reject(err) : resolve(data)));
+        });
+        assert.strictEqual(buf.toString(), plaintext);
     });
 });

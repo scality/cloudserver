@@ -1305,11 +1305,11 @@ describe('objectCopy checksum recompute', () => {
         sinon.stub(data, 'get').callsFake((info, response, l, cb) => {
             if (info?.dataStoreType === 'azure') {
                 // Simulate Azure: write the (already-known) source bytes to the
-                // provided writable, end it, and signal completion.
+                // provided writable, end it, and hand it back.
                 setImmediate(() => {
                     response.write(objData[0]);
                     response.end();
-                    cb(null);
+                    cb(null, response);
                 });
                 return;
             }
