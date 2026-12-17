@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const sinon = require('sinon');
+const { EventEmitter, once } = require('events');
 const http = require('http');
 const https = require('https');
 const arsenal = require('@scality/arsenal');
@@ -282,14 +283,26 @@ describe('S3Server shutdown', () => {
         sinon.restore();
     });
 
-    it('should flush access logs once servers are closed', async () => {
-        const apiServer = { close: sinon.stub().yields() };
+    const fakeServer = () => ({ close: sinon.stub().yields(), closeAllConnections: sinon.stub() });
+
+    it('should only shut down once', async () => {
+        const apiServer = fakeServer();
+        server.servers = [apiServer];
+        await Promise.all([server.cleanUp('SIGTERM'), server.cleanUp('SIGINT')]);
+        assert.strictEqual(apiServer.close.callCount, 1);
+        assert.strictEqual(exitStub.callCount, 1);
+    });
+
+    it('should close metrics servers and flush access logs once API servers are closed', async () => {
+        const apiServer = fakeServer();
+        const metricsServer = fakeServer();
         const accessLoggerClose = sinon.stub().resolves();
         server.servers = [apiServer];
+        server.metricsServers = [metricsServer];
         server.serverAccessLogger = { close: accessLoggerClose };
 
-        await server.cleanUp();
-        sinon.assert.callOrder(apiServer.close, accessLoggerClose, tracingCloseStub, exitStub);
+        await server.cleanUp('SIGTERM');
+        sinon.assert.callOrder(apiServer.close, metricsServer.close, accessLoggerClose, tracingCloseStub, exitStub);
     });
 
     it('should flush OTEL via tracing.close before process.exit(0) on cleanUp', async () => {
@@ -340,5 +353,56 @@ describe('S3Server shutdown', () => {
         assert.strictEqual(killStub.callCount, 1);
         // The non-cluster process.exit branch is skipped in this path.
         assert.strictEqual(exitStub.callCount, 0);
+    });
+});
+
+describe('S3Server graceful drain', () => {
+    let server;
+    let port;
+    let agent;
+    let exitStub;
+    let received;
+
+    beforeEach(async () => {
+        server = new S3Server({ ...defaultConfig, https: false });
+        received = new EventEmitter();
+        sinon.stub(arsenal.s3routes, 'routes').value((req, res) => {
+            received.emit('request');
+            setTimeout(() => res.end('ok'), Number(req.headers['x-delay'] || 0));
+        });
+        sinon.stub(tracing, 'close').resolves();
+        exitStub = sinon.stub(process, 'exit');
+
+        server._startServer(server.routeRequest.bind(server), 0, '127.0.0.1');
+        await once(server.servers[0], 'listening');
+        ({ port } = server.servers[0].address());
+        agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    });
+
+    afterEach(() => {
+        agent.destroy();
+        server.servers.forEach(s => s.closeAllConnections());
+        sinon.restore();
+    });
+
+    const get = (delay = 0) =>
+        new Promise((resolve, reject) => {
+            http.get({ port, agent, path: '/', headers: { 'x-delay': delay } }, res => {
+                res.resume();
+                res.on('end', () => resolve(res.headers.connection));
+            }).on('error', reject);
+        });
+
+    it('should close keep-alive connections once in-flight requests are done', async () => {
+        const inflight = get(300);
+        await once(received, 'request');
+        const done = server.cleanUp('SIGTERM');
+
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert.strictEqual(exitStub.callCount, 0);
+        assert.strictEqual(await inflight, 'close');
+        await done;
+        assert.strictEqual(exitStub.callCount, 1);
+        await assert.rejects(get(), { code: 'ECONNREFUSED' });
     });
 });
