@@ -282,6 +282,16 @@ describe('S3Server shutdown', () => {
         sinon.restore();
     });
 
+    it('should flush access logs once servers are closed', async () => {
+        const apiServer = { close: sinon.stub().yields() };
+        const accessLoggerClose = sinon.stub().resolves();
+        server.servers = [apiServer];
+        server.serverAccessLogger = { close: accessLoggerClose };
+
+        await server.cleanUp();
+        sinon.assert.callOrder(apiServer.close, accessLoggerClose, tracingCloseStub, exitStub);
+    });
+
     it('should flush OTEL via tracing.close before process.exit(0) on cleanUp', async () => {
         await server.cleanUp();
         sinon.assert.callOrder(tracingCloseStub, exitStub);
