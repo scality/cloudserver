@@ -12,7 +12,6 @@ const {
     DeleteObjectsCommand,
     DeleteObjectTaggingCommand,
     GetBucketVersioningCommand,
-    GetObjectLockConfigurationCommand,
     HeadObjectCommand,
     PutBucketTaggingCommand,
     PutBucketVersioningCommand,
@@ -137,66 +136,6 @@ describe('pull replication markers', () => {
         });
     });
 
-    describe('on a sink bucket with object lock', () => {
-        const objectName = 'object';
-        let versionId;
-
-        beforeEach(async () => {
-            await s3.send(new CreateBucketCommand({ Bucket: bucketName, ObjectLockEnabledForBucket: true }));
-            ({ VersionId: versionId } = await s3.send(new PutObjectCommand({ Bucket: bucketName, Key: objectName })));
-            await setMarkers(undefined, { 'dr-1': {} });
-        });
-
-        afterEach(async () => {
-            await setMarkers(undefined, {});
-            await s3.send(new DeleteObjectCommand({ Bucket: bucketName, Key: objectName, VersionId: versionId }));
-        });
-
-        it('should not put an object retention', async () => {
-            await assertInvalidBucketState(
-                s3.send(
-                    new PutObjectRetentionCommand({
-                        Bucket: bucketName,
-                        Key: objectName,
-                        Retention: { Mode: 'GOVERNANCE', RetainUntilDate: new Date(Date.now() + 24 * 3600 * 1000) },
-                    }),
-                ),
-            );
-            const data = await s3.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectName }));
-            assert.strictEqual(data.ObjectLockMode, undefined);
-        });
-
-        it('should not put an object legal hold', async () => {
-            await assertInvalidBucketState(
-                s3.send(
-                    new PutObjectLegalHoldCommand({
-                        Bucket: bucketName,
-                        Key: objectName,
-                        LegalHold: { Status: 'ON' },
-                    }),
-                ),
-            );
-            const data = await s3.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectName }));
-            assert.strictEqual(data.ObjectLockLegalHoldStatus, undefined);
-        });
-
-        it('should not put an object lock configuration', async () => {
-            await assertInvalidBucketState(
-                s3.send(
-                    new PutObjectLockConfigurationCommand({
-                        Bucket: bucketName,
-                        ObjectLockConfiguration: {
-                            ObjectLockEnabled: 'Enabled',
-                            Rule: { DefaultRetention: { Mode: 'GOVERNANCE', Days: 1 } },
-                        },
-                    }),
-                ),
-            );
-            const data = await s3.send(new GetObjectLockConfigurationCommand({ Bucket: bucketName }));
-            assert.strictEqual(data.ObjectLockConfiguration.Rule, undefined);
-        });
-    });
-
     describe('client writes refused on a sink bucket', () => {
         const objectName = 'object';
         let uploadId;
@@ -255,6 +194,22 @@ describe('pull replication markers', () => {
             'delete object tags': () => new DeleteObjectTaggingCommand({ Bucket: bucketName, Key: objectName }),
             'put an object ACL': () =>
                 new PutObjectAclCommand({ Bucket: bucketName, Key: objectName, ACL: 'public-read' }),
+            'put an object retention': () =>
+                new PutObjectRetentionCommand({
+                    Bucket: bucketName,
+                    Key: objectName,
+                    Retention: { Mode: 'GOVERNANCE', RetainUntilDate: new Date(Date.now() + 24 * 3600 * 1000) },
+                }),
+            'put an object legal hold': () =>
+                new PutObjectLegalHoldCommand({ Bucket: bucketName, Key: objectName, LegalHold: { Status: 'ON' } }),
+            'put an object lock configuration': () =>
+                new PutObjectLockConfigurationCommand({
+                    Bucket: bucketName,
+                    ObjectLockConfiguration: {
+                        ObjectLockEnabled: 'Enabled',
+                        Rule: { DefaultRetention: { Mode: 'GOVERNANCE', Days: 1 } },
+                    },
+                }),
             'delete the bucket': () => new DeleteBucketCommand({ Bucket: bucketName }),
             'delete objects': () =>
                 new DeleteObjectsCommand({ Bucket: bucketName, Delete: { Objects: [{ Key: objectName }] } }),
