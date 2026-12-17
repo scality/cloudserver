@@ -11,6 +11,7 @@ const logger = require('../../lib/utilities/logger');
 const { config: defaultConfig } = require('../../lib/Config');
 const tracing = require('@scality/arsenal/build/lib/tracing');
 const { S3Server } = require('../../lib/server');
+const { isHealthy, setShuttingDown } = require('../../lib/utilities/healthcheckHandler');
 
 describe('S3Server', () => {
     let server;
@@ -280,16 +281,54 @@ describe('S3Server shutdown', () => {
     });
 
     afterEach(() => {
+        setShuttingDown(false);
         sinon.restore();
     });
 
     const fakeServer = () => ({ close: sinon.stub().yields(), closeAllConnections: sinon.stub() });
+
+    it('should fail healthchecks on cleanUp', async () => {
+        await server.cleanUp('SIGTERM');
+        assert.strictEqual(isHealthy(), false);
+    });
 
     it('should only shut down once', async () => {
         const apiServer = fakeServer();
         server.servers = [apiServer];
         await Promise.all([server.cleanUp('SIGTERM'), server.cleanUp('SIGINT')]);
         assert.strictEqual(apiServer.close.callCount, 1);
+        assert.strictEqual(exitStub.callCount, 1);
+    });
+
+    it('should close API servers after the shutdown delay', async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+        const apiServer = fakeServer();
+        server.servers = [apiServer];
+        server.config.shutdown = { delayMS: 5000, timeoutMS: 0 };
+
+        const done = server.cleanUp('SIGTERM');
+        await clock.tickAsync(4999);
+        assert.strictEqual(apiServer.close.callCount, 0);
+        await clock.tickAsync(1);
+        await done;
+        assert.strictEqual(apiServer.close.callCount, 1);
+        assert.strictEqual(exitStub.callCount, 1);
+    });
+
+    it('should close remaining connections once the shutdown timeout is reached', async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+        const apiServer = fakeServer();
+        apiServer.close = sinon.stub();
+        apiServer.closeAllConnections.callsFake(() => apiServer.close.yield());
+        server.servers = [apiServer];
+        server.config.shutdown = { delayMS: 0, timeoutMS: 10000 };
+
+        const done = server.cleanUp('SIGTERM');
+        await clock.tickAsync(9999);
+        assert.strictEqual(apiServer.closeAllConnections.callCount, 0);
+        await clock.tickAsync(1);
+        await done;
+        assert.strictEqual(apiServer.closeAllConnections.callCount, 1);
         assert.strictEqual(exitStub.callCount, 1);
     });
 
@@ -364,7 +403,7 @@ describe('S3Server graceful drain', () => {
     let received;
 
     beforeEach(async () => {
-        server = new S3Server({ ...defaultConfig, https: false });
+        server = new S3Server({ ...defaultConfig, https: false, shutdown: { delayMS: 200, timeoutMS: 0 } });
         received = new EventEmitter();
         sinon.stub(arsenal.s3routes, 'routes').value((req, res) => {
             received.emit('request');
@@ -374,7 +413,7 @@ describe('S3Server graceful drain', () => {
         exitStub = sinon.stub(process, 'exit');
 
         server._startServer(server.routeRequest.bind(server), 0, '127.0.0.1');
-        await once(server.servers[0], 'listening');
+        await new Promise(resolve => server.servers[0].once('listening', resolve));
         ({ port } = server.servers[0].address());
         agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
     });
@@ -382,6 +421,7 @@ describe('S3Server graceful drain', () => {
     afterEach(() => {
         agent.destroy();
         server.servers.forEach(s => s.closeAllConnections());
+        setShuttingDown(false);
         sinon.restore();
     });
 
@@ -393,16 +433,28 @@ describe('S3Server graceful drain', () => {
             }).on('error', reject);
         });
 
-    it('should close keep-alive connections once in-flight requests are done', async () => {
-        const inflight = get(300);
+    it('should keep serving during the delay, closing connections after each response', async () => {
+        const inflight = get(100);
         await once(received, 'request');
         const done = server.cleanUp('SIGTERM');
 
-        await new Promise(resolve => setTimeout(resolve, 100));
+        assert.strictEqual(await inflight, 'close');
+        assert.strictEqual(await get(), 'close');
+
+        await done;
+        assert.strictEqual(exitStub.callCount, 1);
+        await assert.rejects(get(), { code: 'ECONNREFUSED' });
+    });
+
+    it('should not exit before in-flight requests are done', async () => {
+        const inflight = get(500);
+        await once(received, 'request');
+        const done = server.cleanUp('SIGTERM');
+
+        await new Promise(resolve => setTimeout(resolve, 300));
         assert.strictEqual(exitStub.callCount, 0);
         assert.strictEqual(await inflight, 'close');
         await done;
         assert.strictEqual(exitStub.callCount, 1);
-        await assert.rejects(get(), { code: 'ECONNREFUSED' });
     });
 });
