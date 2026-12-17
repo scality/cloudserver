@@ -13,6 +13,7 @@ const {
     DeleteObjectTaggingCommand,
     GetBucketVersioningCommand,
     HeadObjectCommand,
+    PutBucketLifecycleConfigurationCommand,
     PutBucketTaggingCommand,
     PutBucketVersioningCommand,
     PutObjectAclCommand,
@@ -210,6 +211,13 @@ describe('pull replication markers', () => {
                         Rule: { DefaultRetention: { Mode: 'GOVERNANCE', Days: 1 } },
                     },
                 }),
+            'put a lifecycle expiration rule': () =>
+                new PutBucketLifecycleConfigurationCommand({
+                    Bucket: bucketName,
+                    LifecycleConfiguration: {
+                        Rules: [{ ID: 'expire', Status: 'Enabled', Filter: { Prefix: '' }, Expiration: { Days: 1 } }],
+                    },
+                }),
             'delete the bucket': () => new DeleteBucketCommand({ Bucket: bucketName }),
             'delete objects': () =>
                 new DeleteObjectsCommand({ Bucket: bucketName, Delete: { Objects: [{ Key: objectName }] } }),
@@ -220,6 +228,24 @@ describe('pull replication markers', () => {
                 await assertInvalidBucketState(s3.send(command()));
                 await s3.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectName }));
             });
+        });
+
+        it('should put a lifecycle rule without expiration', async () => {
+            await s3.send(
+                new PutBucketLifecycleConfigurationCommand({
+                    Bucket: bucketName,
+                    LifecycleConfiguration: {
+                        Rules: [
+                            {
+                                ID: 'abort',
+                                Status: 'Enabled',
+                                Filter: { Prefix: '' },
+                                AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+                            },
+                        ],
+                    },
+                }),
+            );
         });
 
         describe('restore from a cold location', () => {
