@@ -1314,10 +1314,9 @@
   resolved "https://registry.yarnpkg.com/@protobufjs/utf8/-/utf8-1.1.2.tgz#78d476333d85d5b1c792e257bca74ba080da49a4"
   integrity sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==
 
-"@scality/arsenal@8.7.12", "@scality/arsenal@^8.6.0-0":
+"@scality/arsenal@^8.6.0-0", "@scality/arsenal@git+https://github.com/scality/arsenal#75d2e0ea8e7a919057d9651fa1823d49c403699e":
   version "8.7.12"
-  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.7.12.tgz#dfe747c9ea841e0ecf74cdb22cb1936cd82a8f26"
-  integrity sha512-XBq4wAhcKenVhmKBENntOVGYkXSGmhbiGUZiL68PjRa4cTm/JBThl0//PBWx1XDrHcWPVi0C9FX/QuIRj8Jx3Q==
+  resolved "git+https://github.com/scality/arsenal#75d2e0ea8e7a919057d9651fa1823d49c403699e"
   dependencies:
     "@aws-sdk/client-kms" "^3.975.0"
     "@aws-sdk/client-s3" "^3.975.0"
