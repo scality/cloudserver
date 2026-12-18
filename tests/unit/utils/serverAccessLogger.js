@@ -1,8 +1,12 @@
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const sinon = require('sinon');
 const {
     logServerAccess,
     setServerAccessLogger,
+    ServerAccessLogger,
     getRemoteIPFromRequest,
     getOperation,
     getRequester,
@@ -13,6 +17,52 @@ const {
     calculateTurnAroundTime,
     timestampToDateTime643,
 } = require('../../../lib/utilities/serverAccessLogger');
+
+describe('ServerAccessLogger', () => {
+    let dir;
+    let filename;
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'server-access-logger-'));
+        filename = path.join(dir, 'server-access.log');
+    });
+
+    afterEach(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    const waitOpen = accessLogger =>
+        new Promise(resolve => {
+            const interval = setInterval(() => {
+                if (accessLogger.stream) {
+                    clearInterval(interval);
+                    resolve();
+                }
+            }, 10);
+        });
+
+    it('should not stop logging on SIGTERM or SIGINT', () => {
+        const sigterm = process.listenerCount('SIGTERM');
+        const sigint = process.listenerCount('SIGINT');
+        const accessLogger = new ServerAccessLogger(filename, 1024, 100, 60000);
+
+        assert.strictEqual(process.listenerCount('SIGTERM'), sigterm);
+        assert.strictEqual(process.listenerCount('SIGINT'), sigint);
+        return accessLogger.close();
+    });
+
+    it('should flush pending entries on close', async () => {
+        const accessLogger = new ServerAccessLogger(filename, 1024, 100, 60000);
+        await waitOpen(accessLogger);
+
+        accessLogger.write('first\n');
+        accessLogger.write('second\n');
+        await accessLogger.close();
+
+        assert.strictEqual(fs.readFileSync(filename, 'utf-8'), 'first\nsecond\n');
+        assert.strictEqual(accessLogger.stream, undefined);
+    });
+});
 
 describe('serverAccessLogger utility functions', () => {
     describe('getRemoteIPFromRequest', () => {

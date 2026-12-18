@@ -8,6 +8,7 @@ const {
     locationConstraintAssert,
     parseSupportedLifecycleRules,
     parseIntegrityChecks,
+    parseShutdown,
     ConfigObject,
 } = require('../../lib/Config');
 
@@ -1065,6 +1066,41 @@ describe('Config', () => {
         it('should expose integrityChecks on the config object', () => {
             const config = new ConfigObject();
             assert.deepStrictEqual(config.integrityChecks, { enabled: true, storeCompositeChecksums: true });
+        });
+    });
+
+    describe('parseShutdown', () => {
+        beforeEach(() => {
+            deleteEnv('S3_SHUTDOWN_DELAY_MS');
+            deleteEnv('S3_SHUTDOWN_TIMEOUT_MS');
+        });
+
+        it('should not delay nor time out by default', () => {
+            assert.deepStrictEqual(parseShutdown(null), { delayMS: 0, timeoutMS: 0 });
+            assert.deepStrictEqual(parseShutdown({}), { delayMS: 0, timeoutMS: 0 });
+        });
+
+        it('should read the configured values', () => {
+            assert.deepStrictEqual(parseShutdown({ shutdown: { delayMS: 10000, timeoutMS: 20000 } }), {
+                delayMS: 10000,
+                timeoutMS: 20000,
+            });
+        });
+
+        it('should let the environment override the config file', () => {
+            setEnv('S3_SHUTDOWN_DELAY_MS', '5000');
+            setEnv('S3_SHUTDOWN_TIMEOUT_MS', '0');
+            assert.deepStrictEqual(parseShutdown({ shutdown: { delayMS: 10000, timeoutMS: 20000 } }), {
+                delayMS: 5000,
+                timeoutMS: 0,
+            });
+        });
+
+        it('should throw on invalid values', () => {
+            assert.throws(() => parseShutdown({ shutdown: { delayMS: -1 } }), /shutdown.delayMS/);
+            assert.throws(() => parseShutdown({ shutdown: { timeoutMS: 1.5 } }), /shutdown.timeoutMS/);
+            setEnv('S3_SHUTDOWN_DELAY_MS', '10s');
+            assert.throws(() => parseShutdown(null), /shutdown.delayMS/);
         });
     });
 

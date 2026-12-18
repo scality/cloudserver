@@ -2,6 +2,8 @@
 
 const assert = require('assert');
 const sinon = require('sinon');
+const cluster = require('cluster');
+const { EventEmitter, once } = require('events');
 const http = require('http');
 const https = require('https');
 const arsenal = require('@scality/arsenal');
@@ -10,6 +12,7 @@ const logger = require('../../lib/utilities/logger');
 const { config: defaultConfig } = require('../../lib/Config');
 const tracing = require('@scality/arsenal/build/lib/tracing');
 const { S3Server } = require('../../lib/server');
+const { isHealthy, setShuttingDown } = require('../../lib/utilities/healthcheckHandler');
 
 describe('S3Server', () => {
     let server;
@@ -279,7 +282,89 @@ describe('S3Server shutdown', () => {
     });
 
     afterEach(() => {
+        setShuttingDown(false);
         sinon.restore();
+    });
+
+    const fakeServer = () => ({ close: sinon.stub().yields(), closeAllConnections: sinon.stub() });
+
+    it('should fail healthchecks on cleanUp', async () => {
+        await server.cleanUp('SIGTERM');
+        assert.strictEqual(isHealthy(), false);
+    });
+
+    it('should only shut down once', async () => {
+        const apiServer = fakeServer();
+        server.servers = [apiServer];
+        await Promise.all([server.cleanUp('SIGTERM'), server.cleanUp('SIGINT')]);
+        assert.strictEqual(apiServer.close.callCount, 1);
+        assert.strictEqual(exitStub.callCount, 1);
+    });
+
+    it('should close API servers after the shutdown delay', async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+        const apiServer = fakeServer();
+        server.servers = [apiServer];
+        server.config.shutdown = { delayMS: 5000, timeoutMS: 0 };
+
+        const done = server.cleanUp('SIGTERM');
+        await clock.tickAsync(4999);
+        assert.strictEqual(apiServer.close.callCount, 0);
+        await clock.tickAsync(1);
+        await done;
+        assert.strictEqual(apiServer.close.callCount, 1);
+        assert.strictEqual(exitStub.callCount, 1);
+    });
+
+    it('should close remaining connections once the shutdown timeout is reached', async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+        const apiServer = fakeServer();
+        apiServer.close = sinon.stub();
+        apiServer.closeAllConnections.callsFake(() => apiServer.close.yield());
+        server.servers = [apiServer];
+        server.config.shutdown = { delayMS: 0, timeoutMS: 10000 };
+
+        const done = server.cleanUp('SIGTERM');
+        await clock.tickAsync(9999);
+        assert.strictEqual(apiServer.closeAllConnections.callCount, 0);
+        await clock.tickAsync(1);
+        await done;
+        assert.strictEqual(apiServer.closeAllConnections.callCount, 1);
+        assert.strictEqual(exitStub.callCount, 1);
+    });
+
+    it('should close metrics servers and flush access logs once API servers are closed', async () => {
+        const apiServer = fakeServer();
+        const metricsServer = fakeServer();
+        const accessLoggerClose = sinon.stub().resolves();
+        server.servers = [apiServer];
+        server.metricsServers = [metricsServer];
+        server.serverAccessLogger = { close: accessLoggerClose };
+
+        await server.cleanUp('SIGTERM');
+        sinon.assert.callOrder(apiServer.close, metricsServer.close, accessLoggerClose, tracingCloseStub, exitStub);
+    });
+
+    it('should stop workers before closing metrics servers in cluster primary', async () => {
+        const metricsServer = fakeServer();
+        server.metricsServers = [metricsServer];
+        server.cluster = true;
+        server.worker = undefined;
+
+        const makeWorker = () => {
+            const worker = new EventEmitter();
+            worker.isDead = () => false;
+            worker.process = { kill: sinon.stub().callsFake(() => setImmediate(() => worker.emit('exit'))) };
+            return worker;
+        };
+        const workers = { 1: makeWorker(), 2: makeWorker() };
+        sinon.stub(cluster, 'workers').value(workers);
+
+        await server.cleanUp('SIGTERM');
+        sinon.assert.calledOnceWithExactly(workers[1].process.kill, 'SIGTERM');
+        sinon.assert.calledOnceWithExactly(workers[2].process.kill, 'SIGTERM');
+        sinon.assert.callOrder(workers[1].process.kill, metricsServer.close, exitStub);
+        assert.strictEqual(exitStub.firstCall.args[0], 0);
     });
 
     it('should flush OTEL via tracing.close before process.exit(0) on cleanUp', async () => {
@@ -330,5 +415,69 @@ describe('S3Server shutdown', () => {
         assert.strictEqual(killStub.callCount, 1);
         // The non-cluster process.exit branch is skipped in this path.
         assert.strictEqual(exitStub.callCount, 0);
+    });
+});
+
+describe('S3Server graceful drain', () => {
+    let server;
+    let port;
+    let agent;
+    let exitStub;
+    let received;
+
+    beforeEach(async () => {
+        server = new S3Server({ ...defaultConfig, https: false, shutdown: { delayMS: 200, timeoutMS: 0 } });
+        received = new EventEmitter();
+        sinon.stub(arsenal.s3routes, 'routes').value((req, res) => {
+            received.emit('request');
+            setTimeout(() => res.end('ok'), Number(req.headers['x-delay'] || 0));
+        });
+        sinon.stub(tracing, 'close').resolves();
+        exitStub = sinon.stub(process, 'exit');
+
+        server._startServer(server.routeRequest.bind(server), 0, '127.0.0.1');
+        await new Promise(resolve => server.servers[0].once('listening', resolve));
+        ({ port } = server.servers[0].address());
+        agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    });
+
+    afterEach(() => {
+        agent.destroy();
+        server.servers.forEach(s => s.closeAllConnections());
+        setShuttingDown(false);
+        sinon.restore();
+    });
+
+    const get = (delay = 0) =>
+        new Promise((resolve, reject) => {
+            http.get({ port, agent, path: '/', headers: { 'x-delay': delay } }, res => {
+                res.resume();
+                res.on('end', () => resolve(res.headers.connection));
+            }).on('error', reject);
+        });
+
+    it('should keep serving during the delay, closing connections after each response', async () => {
+        const inflight = get(100);
+        await once(received, 'request');
+        const done = server.cleanUp('SIGTERM');
+
+        assert.strictEqual(await inflight, 'close');
+        assert.strictEqual(await get(), 'close');
+
+        await done;
+        assert.strictEqual(exitStub.callCount, 1);
+        await assert.rejects(get(), { code: 'ECONNREFUSED' });
+    });
+
+    it('should not exit before in-flight requests are done', async () => {
+        const inflight = get(500);
+        await once(received, 'request');
+        const done = server.cleanUp('SIGTERM');
+
+        await new Promise(resolve => setTimeout(resolve, 300));
+        assert.strictEqual(exitStub.callCount, 0);
+        assert.strictEqual(await inflight, 'close');
+        await done;
+        assert.strictEqual(exitStub.callCount, 1);
     });
 });
