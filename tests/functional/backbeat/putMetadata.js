@@ -566,6 +566,25 @@ describe('putMetadata : baseline (no cascade headers)', () => {
         await putMetadata(key, null);
     });
 
+    it('should preserve last-modified when creating a new version for an NFS replica', async () => {
+        const key = 'putmetadata-baseline-nfs-replica';
+        const lastModified = '2024-07-19T12:34:56.789Z';
+        await backbeatClient.send(
+            new PutMetadataCommand({
+                Bucket: TEST_BUCKET,
+                Key: key,
+                Body: buildMetadataBody({
+                    'last-modified': lastModified,
+                    'replicationInfo': { status: 'REPLICA', isNFS: true, backends: [], content: [] },
+                }),
+            }),
+        );
+        const { Body } = await backbeatClient.send(new GetMetadataCommand({ Bucket: TEST_BUCKET, Key: key }));
+        const md = new ObjectMD(JSON.parse(Body));
+        assert.ok(md.getVersionId() && md.getVersionId() !== 'null');
+        assert.strictEqual(md.getLastModified(), lastModified);
+    });
+
     it('should not set a microVersionId on a regular S3 PutObject', async () => {
         const key = 'putmetadata-baseline-s3put';
         await s3.send(

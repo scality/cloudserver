@@ -9,6 +9,7 @@ const {
     DeleteObjectCommand,
     ListObjectVersionsCommand,
 } = require('@aws-sdk/client-s3');
+const { versioning } = require('@scality/arsenal');
 
 const withV4 = require('../support/withV4');
 const getConfig = require('../support/config');
@@ -19,6 +20,7 @@ const removeAllVersionsAsync = promisify(removeAllVersions);
 
 const resultElements = ['VersionId', 'IsLatest', 'LastModified', 'Owner'];
 const versionResultElements = ['ETag', 'Size', 'StorageClass'];
+const describeMongoDB = process.env.S3METADATA === 'mongodb' ? describe : describe.skip;
 
 function _assertResultElements(entry, type) {
     const elements = type === 'DeleteMarker' ? resultElements : resultElements.concat(versionResultElements);
@@ -31,6 +33,63 @@ function _assertResultElements(entry, type) {
         }
     });
 }
+
+describeMongoDB('MongoDB version listing timestamps', () => {
+    withV4(sigCfg => {
+        const Bucket = `${bucket}-timestamps`;
+        const Key = 'object';
+        let s3;
+
+        beforeEach(async () => {
+            s3 = new S3Client(getConfig('default', sigCfg));
+            await s3.send(new CreateBucketCommand({ Bucket }));
+            await s3.send(new PutBucketVersioningCommand({ Bucket, VersioningConfiguration: { Status: 'Enabled' } }));
+        });
+
+        afterEach(async () => {
+            await removeAllVersionsAsync({ Bucket });
+            await s3.send(new DeleteBucketCommand({ Bucket }));
+        });
+
+        function assertLastModifiedMatchesVersionId(entries) {
+            let previousTimestamp = Infinity;
+            for (const entry of entries) {
+                const rawVersionId = versioning.VersionID.decode(entry.VersionId);
+                assert(!(rawVersionId instanceof Error), rawVersionId);
+                const timestamp = entry.LastModified.getTime();
+                assert.strictEqual(timestamp, versioning.VersionID.getTimestamp(rawVersionId));
+                assert.ok(timestamp <= previousTimestamp, `LastModified increased at version ${entry.VersionId}`);
+                previousTimestamp = timestamp;
+            }
+        }
+
+        it('should list versions newest first with LastModified matching their version IDs', async () => {
+            const versionIds = [];
+            for (const Body of ['first', 'second', 'third', 'fourth']) {
+                const { VersionId } = await s3.send(new PutObjectCommand({ Bucket, Key, Body }));
+                versionIds.push(VersionId);
+            }
+            const { Versions } = await s3.send(new ListObjectVersionsCommand({ Bucket, Prefix: Key }));
+            assert.deepStrictEqual(Versions.map(entry => entry.VersionId).sort(), versionIds.sort());
+            assertLastModifiedMatchesVersionId(Versions);
+        });
+
+        it('should list a delete marker with LastModified matching its version ID', async () => {
+            const { VersionId } = await s3.send(new PutObjectCommand({ Bucket, Key, Body: 'body' }));
+            const { VersionId: deleteMarkerId } = await s3.send(new DeleteObjectCommand({ Bucket, Key }));
+            const { Versions, DeleteMarkers } = await s3.send(new ListObjectVersionsCommand({ Bucket, Prefix: Key }));
+            assert.deepStrictEqual(
+                Versions.map(entry => entry.VersionId),
+                [VersionId],
+            );
+            assert.deepStrictEqual(
+                DeleteMarkers.map(entry => entry.VersionId),
+                [deleteMarkerId],
+            );
+            assertLastModifiedMatchesVersionId([...DeleteMarkers, ...Versions]);
+        });
+    });
+});
 
 describe('listObject - Delimiter version', function testSuite() {
     this.timeout(600000);
