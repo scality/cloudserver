@@ -15,6 +15,7 @@ const { cleanup, DummyRequestLogger, makeAuthInfo, versioningTestUtils } = requi
 const metadata = require('../metadataswitch');
 const { data } = require('../../../lib/data/wrapper');
 const objectPut = require('../../../lib/api/objectPut');
+const { objectDelete } = require('../../../lib/api/objectDelete');
 const { objectLockTestUtils } = require('../helpers');
 const DummyRequest = require('../DummyRequest');
 const { lastModifiedHeader, maximumAllowedUploadSize, objectLocationConstraintHeader } = require('../../../constants');
@@ -2055,5 +2056,207 @@ describe('objectPut with checksums disabled', () => {
                 done();
             });
         });
+    });
+});
+
+describe('objectPut with conditional headers', () => {
+    const condBucketRequest = () =>
+        new DummyRequest({
+            bucketName,
+            namespace,
+            headers: { host: `${bucketName}.s3.amazonaws.com` },
+            url: '/',
+        });
+    const etagOf = body => crypto.createHash('md5').update(body).digest('hex');
+
+    function putRequest(body, headers = {}, key = objectName) {
+        return new DummyRequest(
+            {
+                bucketName,
+                namespace,
+                objectKey: key,
+                headers: { host: `${bucketName}.s3.amazonaws.com`, ...headers },
+                url: `/${bucketName}/${key}`,
+            },
+            Buffer.from(body, 'utf8'),
+        );
+    }
+
+    const put = request =>
+        new Promise(resolve =>
+            objectPut(authInfo, request, undefined, log, (err, headers) => resolve({ err, headers })),
+        );
+
+    const getMD = key =>
+        new Promise(resolve => metadata.getObjectMD(bucketName, key, {}, log, (err, md) => resolve(err ? null : md)));
+
+    const liveData = () => ds.filter(entry => entry !== undefined);
+
+    const putVersioning = request =>
+        new Promise((resolve, reject) =>
+            bucketPutVersioning(authInfo, request, log, err => (err ? reject(err) : resolve())),
+        );
+
+    beforeEach(done => {
+        cleanup();
+        bucketPut(authInfo, condBucketRequest(), log, done);
+    });
+
+    afterEach(() => {
+        sinon.restore();
+    });
+
+    it('should put with If-None-Match when the key is absent', async () => {
+        const { err } = await put(putRequest('only writer', { 'if-none-match': '*' }));
+        assert.ifError(err);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('only writer'));
+    });
+
+    it('should return PreconditionFailed and keep the object with If-None-Match on an existing key', async () => {
+        assert.ifError((await put(putRequest('first writer'))).err);
+        const dataBefore = liveData().length;
+        const { err } = await put(putRequest('second writer', { 'if-none-match': '*' }));
+        assert(err && err.is.PreconditionFailed);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('first writer'));
+        assert.strictEqual(liveData().length, dataBefore);
+    });
+
+    it('should put with If-None-Match over a delete marker in a versioned bucket', async () => {
+        await putVersioning(enableVersioningRequest);
+        assert.ifError((await put(putRequest('first writer'))).err);
+        await new Promise((resolve, reject) =>
+            objectDelete(
+                authInfo,
+                new DummyRequest({
+                    bucketName,
+                    namespace,
+                    objectKey: objectName,
+                    headers: {},
+                    url: `/${bucketName}/${objectName}`,
+                }),
+                log,
+                err => (err ? reject(err) : resolve()),
+            ),
+        );
+        assert.strictEqual((await getMD(objectName)).isDeleteMarker, true);
+        const { err } = await put(putRequest('after delete', { 'if-none-match': '*' }));
+        assert.ifError(err);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('after delete'));
+    });
+
+    it('should put with If-None-Match while a multipart upload is open on the key', async () => {
+        await mpuUtils.initiateMpuP(bucketName, namespace, objectName, log);
+        const { err } = await put(putRequest('single put', { 'if-none-match': '*' }));
+        assert.ifError(err);
+    });
+
+    it('should put with If-Match and the current ETag', async () => {
+        assert.ifError((await put(putRequest('version A'))).err);
+        const { err } = await put(putRequest('version B', { 'if-match': `"${etagOf('version A')}"` }));
+        assert.ifError(err);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('version B'));
+    });
+
+    it('should return PreconditionFailed with If-Match and another ETag', async () => {
+        assert.ifError((await put(putRequest('version A'))).err);
+        const { err } = await put(putRequest('version B', { 'if-match': `"${etagOf('version C')}"` }));
+        assert(err && err.is.PreconditionFailed);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('version A'));
+    });
+
+    it('should return NoSuchKey with If-Match on an absent key', async () => {
+        const { err } = await put(putRequest('created anyway', { 'if-match': `"${etagOf('x')}"` }));
+        assert(err && err.is.NoSuchKey);
+        assert.strictEqual(await getMD(objectName), null);
+        assert.strictEqual(liveData().length, 0);
+    });
+
+    it('should pass ifNoneMatch or ifMatch to metadata.putObjectMD', async () => {
+        sinon.spy(metadata, 'putObjectMD');
+        assert.ifError((await put(putRequest('version A', { 'if-none-match': '*' }))).err);
+        assert.strictEqual(metadata.putObjectMD.lastCall.args[3].ifNoneMatch, '*');
+        assert.strictEqual(metadata.putObjectMD.lastCall.args[3].ifMatch, undefined);
+        const etagA = etagOf('version A');
+        assert.ifError((await put(putRequest('version B', { 'if-match': `"${etagOf('z')}", ${etagA}` }))).err);
+        assert.strictEqual(metadata.putObjectMD.lastCall.args[3].ifMatch, etagA);
+        assert.strictEqual(metadata.putObjectMD.lastCall.args[3].ifNoneMatch, undefined);
+    });
+
+    function rejectConditionalPuts(error) {
+        const realPut = metadata.putObjectMD.bind(metadata);
+        sinon.stub(metadata, 'putObjectMD').callsFake((bucket, key, md, params, log, cb) => {
+            if (params && (params.ifNoneMatch !== undefined || params.ifMatch !== undefined)) {
+                return cb(error);
+            }
+            return realPut(bucket, key, md, params, log, cb);
+        });
+    }
+
+    it('should delete the data it stored when metadata rejects the condition', async () => {
+        rejectConditionalPuts(errors.PreconditionFailed);
+        sinon.spy(data, 'batchDelete');
+        const { err } = await put(putRequest('lost the race', { 'if-none-match': '*' }));
+        assert(err && err.is.PreconditionFailed);
+        assert(data.batchDelete.calledOnce);
+        assert.strictEqual(liveData().length, 0);
+    });
+
+    it('should return ConditionalRequestConflict from metadata unchanged and delete its data', async () => {
+        assert.ifError((await put(putRequest('version A'))).err);
+        rejectConditionalPuts(errors.ConditionalRequestConflict);
+        sinon.spy(data, 'batchDelete');
+        const { err } = await put(putRequest('version B', { 'if-match': etagOf('version A') }));
+        assert(err && err.is.ConditionalRequestConflict);
+        assert.strictEqual(err.code, 409);
+        assert(data.batchDelete.calledOnce);
+        assert.strictEqual(liveData().length, 1);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('version A'));
+    });
+
+    it('should not delete data on another metadata error', async () => {
+        rejectConditionalPuts(errors.InternalError);
+        sinon.spy(data, 'batchDelete');
+        const { err } = await put(putRequest('unknown outcome', { 'if-none-match': '*' }));
+        assert(err && err.is.InternalError);
+        assert(data.batchDelete.notCalled);
+        assert.strictEqual(liveData().length, 1);
+    });
+
+    it('should return NotImplemented and store nothing when the backend lacks support', async () => {
+        sinon.stub(metadata, 'supportsConditionalPut').returns(false);
+        const { err } = await put(putRequest('refused', { 'if-none-match': '*' }));
+        assert(err && err.is.NotImplemented);
+        assert.strictEqual(await getMD(objectName), null);
+        assert.strictEqual(liveData().length, 0);
+    });
+
+    it('should check the bucket and access before refusing an unsupported header form', async () => {
+        const putAs = (auth, request) =>
+            new Promise(resolve => objectPut(auth, request, undefined, log, err => resolve(err)));
+        const otherAccount = makeAuthInfo('accessKey2');
+        assert((await putAs(otherAccount, putRequest('refused', { 'if-match': '*' }))).is.AccessDenied);
+        cleanup();
+        assert((await putAs(authInfo, putRequest('refused', { 'if-match': '*' }))).is.NoSuchBucket);
+        assert.strictEqual(liveData().length, 0);
+    });
+
+    it('should return NotImplemented with x-scal-s3-version-id', async () => {
+        const { err } = await put(putRequest('refused', { 'if-none-match': '*', 'x-scal-s3-version-id': '' }));
+        assert(err && err.is.NotImplemented);
+        assert.strictEqual(liveData().length, 0);
+    });
+
+    it('should ignore the headers when conditionalWrites is disabled', async () => {
+        sinon.stub(config, 'conditionalWrites').value({ enabled: false });
+        assert.ifError((await put(putRequest('first writer'))).err);
+        const { err } = await put(putRequest('second writer', { 'if-none-match': '*' }));
+        assert.ifError(err);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('second writer'));
+    });
+
+    it('should overwrite without conditional headers', async () => {
+        assert.ifError((await put(putRequest('first writer'))).err);
+        assert.ifError((await put(putRequest('second writer'))).err);
+        assert.strictEqual((await getMD(objectName))['content-md5'], etagOf('second writer'));
     });
 });
