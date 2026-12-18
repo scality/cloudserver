@@ -1,6 +1,7 @@
 const assert = require('assert');
 const async = require('async');
 const crypto = require('crypto');
+const { promisify } = require('util');
 const moment = require('moment');
 const { s3middleware, storage, versioning } = require('@scality/arsenal');
 const sinon = require('sinon');
@@ -635,8 +636,8 @@ describe('objectPut API', () => {
         });
     });
 
-    it('If testingMode=true and the last-modified header is given, should set last-modified accordingly', done => {
-        const imposedLastModified = '2024-07-19';
+    it('should preserve a forced last-modified date on a new version in testing mode', async () => {
+        const imposedLastModified = '2024-07-19T12:34:56.789Z';
         const testPutObjectRequest = new DummyRequest(
             {
                 bucketName,
@@ -651,27 +652,34 @@ describe('objectPut API', () => {
             postBody,
         );
 
-        bucketPut(authInfo, testPutBucketRequest, log, () => {
-            config.testingMode = true;
-            objectPut(authInfo, testPutObjectRequest, undefined, log, (err, resHeaders) => {
-                assert.strictEqual(resHeaders.ETag, `"${correctMD5}"`);
-                metadata.getObjectMD(bucketName, objectName, {}, log, (err, md) => {
-                    assert(md);
+        await promisify(bucketPut)(authInfo, testPutBucketRequest, log);
+        await promisify(bucketPutVersioning)(authInfo, enableVersioningRequest, log);
+        sinon.stub(config.backends, 'metadata').value('mongodb');
+        sinon.stub(config, 'testingMode').value(true);
+        await promisify(objectPut)(authInfo, testPutObjectRequest, undefined, log);
 
-                    const lastModified = md['last-modified'];
-                    const lastModifiedDate = lastModified.split('T')[0];
-                    // last-modified date should be the one set by the last-modified header
-                    assert.strictEqual(lastModifiedDate, imposedLastModified);
-
-                    // The header should be removed after being treated.
-                    assert(md[lastModifiedHeader] === undefined);
-
-                    config.testingMode = false;
-                    done();
-                });
-            });
-        });
+        assert.strictEqual(metadata.putObjectMD.lastCall.args[3].stampLastModified, undefined);
+        const md = await promisify(metadata.getObjectMD.bind(metadata))(bucketName, objectName, {}, log);
+        assert.ok(md.versionId);
+        assert.strictEqual(md['last-modified'], imposedLastModified);
+        assert.strictEqual(md[lastModifiedHeader], undefined);
     });
+
+    for (const [backend, status, expected] of [
+        ['mongodb', 'Enabled', true],
+        ['file', 'Enabled', true],
+        ['mongodb', 'Suspended', undefined],
+    ]) {
+        it(`should ${expected ? 'request' : 'skip'} timestamp stamping for ${backend} (${status})`, async () => {
+            await promisify(bucketPut)(authInfo, testPutBucketRequest, log);
+            const versioningRequest = versioningTestUtils.createBucketPutVersioningReq(bucketName, status);
+            await promisify(bucketPutVersioning)(authInfo, versioningRequest, log);
+            sinon.stub(config.backends, 'metadata').value(backend);
+            await promisify(objectPut)(authInfo, testPutObjectRequest, undefined, log);
+
+            assert.strictEqual(metadata.putObjectMD.lastCall.args[3].stampLastModified, expected);
+        });
+    }
 
     it('should not take into acccount the last-modified header when testingMode=false', done => {
         const imposedLastModified = '2024-07-19';
