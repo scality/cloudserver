@@ -66,6 +66,7 @@
         "xml2js": "^0.6.2"
     },
     "devDependencies": {
+        "@aws-crypto/sha256-js": "^5.2.0",
         "@eslint/compat": "^1.2.2",
         "@scality/cloudserverclient": "1.0.13",
         "@scality/eslint-config-scality": "scality/Guidelines#8.3.3",
@@ -111,6 +112,7 @@
         "ft_awssdk_aws": "cd tests/functional/aws-node-sdk && AWS_ON_AIR=true mocha --reporter mocha-multi-reporters --reporter-options configFile=$INIT_CWD/tests/reporter-config.js test/ --exit",
         "ft_awssdk_buckets": "cd tests/functional/aws-node-sdk && mocha --reporter mocha-multi-reporters --reporter-options configFile=$INIT_CWD/tests/reporter-config.js test/bucket --exit",
         "ft_awssdk_objects_misc": "cd tests/functional/aws-node-sdk && mocha --reporter mocha-multi-reporters --reporter-options configFile=$INIT_CWD/tests/reporter-config.js test/legacy test/object test/service test/support --exit",
+        "ft_object_lock": "cd tests/functional/object-lock && mocha --reporter mocha-multi-reporters --reporter-options configFile=$INIT_CWD/tests/reporter-config.js test/ --exit",
         "ft_awssdk_versioning": "cd tests/functional/aws-node-sdk && mocha --reporter mocha-multi-reporters --reporter-options configFile=$INIT_CWD/tests/reporter-config.js test/versioning/ --exit",
         "ft_awssdk_external_backends": "cd tests/functional/aws-node-sdk && mocha --reporter mocha-multi-reporters --reporter-options configFile=$INIT_CWD/tests/reporter-config.js test/multipleBackend --exit",
         "ft_checksums_disabled": "cd tests/functional/checksumsDisabled && mocha --reporter mocha-multi-reporters --reporter-options configFile=$INIT_CWD/tests/reporter-config.js -t 120000 *.js --exit",
