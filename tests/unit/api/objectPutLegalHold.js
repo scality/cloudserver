@@ -116,7 +116,8 @@ describe('putObjectLegalHold API', () => {
                 bucket.setPullReplicationSinks({ 'dr-1': {} });
                 metadata.updateBucket(bucketName, bucket, log, err => {
                     assert.ifError(err);
-                    objectPutLegalHold(authInfo, putLegalHoldReq('ON'), log, err => {
+                    const request = { ...putLegalHoldReq('ON'), apiMethod: 'objectPutLegalHold' };
+                    objectPutLegalHold(authInfo, request, log, err => {
                         assert.strictEqual(err?.message, 'InvalidBucketState');
                         return metadata.getObjectMD(bucketName, objectName, {}, log, (err, objMD) => {
                             assert.ifError(err);

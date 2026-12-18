@@ -259,7 +259,8 @@ describe('putObjectRetention API', () => {
                 bucket.setPullReplicationSinks({ 'dr-1': {} });
                 metadata.updateBucket(bucketName, bucket, log, err => {
                     assert.ifError(err);
-                    objectPutRetention(authInfo, putObjRetRequestGovernance, log, err => {
+                    const request = { ...putObjRetRequestGovernance, apiMethod: 'objectPutRetention' };
+                    objectPutRetention(authInfo, request, log, err => {
                         assert.strictEqual(err?.message, 'InvalidBucketState');
                         return metadata.getObjectMD(bucketName, objectName, {}, log, (err, objMD) => {
                             assert.ifError(err);

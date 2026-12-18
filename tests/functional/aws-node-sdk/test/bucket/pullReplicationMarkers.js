@@ -2,22 +2,34 @@ const assert = require('assert');
 const { promisify } = require('util');
 const {
     S3Client,
+    AbortMultipartUploadCommand,
+    CompleteMultipartUploadCommand,
+    CopyObjectCommand,
     CreateBucketCommand,
+    CreateMultipartUploadCommand,
     DeleteBucketCommand,
     DeleteObjectCommand,
+    DeleteObjectsCommand,
+    DeleteObjectTaggingCommand,
     GetBucketVersioningCommand,
-    GetObjectLockConfigurationCommand,
     HeadObjectCommand,
+    PutBucketLifecycleConfigurationCommand,
     PutBucketTaggingCommand,
     PutBucketVersioningCommand,
+    PutObjectAclCommand,
     PutObjectCommand,
     PutObjectLegalHoldCommand,
     PutObjectLockConfigurationCommand,
     PutObjectRetentionCommand,
+    PutObjectTaggingCommand,
+    UploadPartCommand,
+    UploadPartCopyCommand,
 } = require('@aws-sdk/client-s3');
 
 const checkError = require('../../lib/utility/checkError');
+const { hasColdStorage } = require('../../lib/utility/test-utils');
 const getConfig = require('../support/config');
+const { fakeMetadataArchive, isNullKeyMetadataV1 } = require('../utils/init');
 const metadata = require('../../../../../lib/metadata/wrapper');
 const { DummyRequestLogger } = require('../../../../unit/helpers');
 
@@ -64,7 +76,10 @@ describe('pull replication markers', () => {
         await promisify(metadata.setup.bind(metadata))();
     });
 
-    afterEach(() => s3.send(new DeleteBucketCommand({ Bucket: bucketName })));
+    afterEach(async () => {
+        await setMarkers(undefined, {});
+        await s3.send(new DeleteBucketCommand({ Bucket: bucketName }));
+    });
 
     describe('on a bucket without markers', () => {
         beforeEach(async () => {
@@ -122,62 +137,132 @@ describe('pull replication markers', () => {
         });
     });
 
-    describe('on a sink bucket with object lock', () => {
+    describe('client writes refused on a sink bucket', () => {
         const objectName = 'object';
-        let versionId;
+        let uploadId;
 
         beforeEach(async () => {
-            await s3.send(new CreateBucketCommand({ Bucket: bucketName, ObjectLockEnabledForBucket: true }));
-            ({ VersionId: versionId } = await s3.send(new PutObjectCommand({ Bucket: bucketName, Key: objectName })));
+            await s3.send(new CreateBucketCommand({ Bucket: bucketName }));
+            await s3.send(new PutObjectCommand({ Bucket: bucketName, Key: objectName }));
+            ({ UploadId: uploadId } = await s3.send(
+                new CreateMultipartUploadCommand({ Bucket: bucketName, Key: objectName }),
+            ));
             await setMarkers(undefined, { 'dr-1': {} });
         });
 
-        afterEach(() =>
-            s3.send(new DeleteObjectCommand({ Bucket: bucketName, Key: objectName, VersionId: versionId })),
-        );
-
-        it('should not put an object retention', async () => {
-            await assertInvalidBucketState(
-                s3.send(
-                    new PutObjectRetentionCommand({
-                        Bucket: bucketName,
-                        Key: objectName,
-                        Retention: { Mode: 'GOVERNANCE', RetainUntilDate: new Date(Date.now() + 24 * 3600 * 1000) },
-                    }),
-                ),
-            );
-            const data = await s3.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectName }));
-            assert.strictEqual(data.ObjectLockMode, undefined);
+        afterEach(async () => {
+            await setMarkers(undefined, {});
+            await s3.send(new AbortMultipartUploadCommand({ Bucket: bucketName, Key: objectName, UploadId: uploadId }));
+            await s3.send(new DeleteObjectCommand({ Bucket: bucketName, Key: objectName }));
         });
 
-        it('should not put an object legal hold', async () => {
-            await assertInvalidBucketState(
-                s3.send(
-                    new PutObjectLegalHoldCommand({
-                        Bucket: bucketName,
-                        Key: objectName,
-                        LegalHold: { Status: 'ON' },
-                    }),
-                ),
-            );
-            const data = await s3.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectName }));
-            assert.strictEqual(data.ObjectLockLegalHoldStatus, undefined);
+        const writes = {
+            'put an object': () => new PutObjectCommand({ Bucket: bucketName, Key: objectName, Body: 'new' }),
+            'copy an object into the bucket': () =>
+                new CopyObjectCommand({ Bucket: bucketName, Key: 'copy', CopySource: `${bucketName}/${objectName}` }),
+            'create a multipart upload': () =>
+                new CreateMultipartUploadCommand({ Bucket: bucketName, Key: objectName }),
+            'upload a part': () =>
+                new UploadPartCommand({
+                    Bucket: bucketName,
+                    Key: objectName,
+                    UploadId: uploadId,
+                    PartNumber: 1,
+                    Body: 'part',
+                }),
+            'copy a part into the bucket': () =>
+                new UploadPartCopyCommand({
+                    Bucket: bucketName,
+                    Key: objectName,
+                    UploadId: uploadId,
+                    PartNumber: 1,
+                    CopySource: `${bucketName}/${objectName}`,
+                }),
+            'complete a multipart upload': () =>
+                new CompleteMultipartUploadCommand({
+                    Bucket: bucketName,
+                    Key: objectName,
+                    UploadId: uploadId,
+                    MultipartUpload: { Parts: [{ PartNumber: 1, ETag: 'etag' }] },
+                }),
+            'delete an object': () => new DeleteObjectCommand({ Bucket: bucketName, Key: objectName }),
+            'put object tags': () =>
+                new PutObjectTaggingCommand({
+                    Bucket: bucketName,
+                    Key: objectName,
+                    Tagging: { TagSet: [{ Key: 'key', Value: 'value' }] },
+                }),
+            'delete object tags': () => new DeleteObjectTaggingCommand({ Bucket: bucketName, Key: objectName }),
+            'put an object ACL': () =>
+                new PutObjectAclCommand({ Bucket: bucketName, Key: objectName, ACL: 'public-read' }),
+            'put an object retention': () =>
+                new PutObjectRetentionCommand({
+                    Bucket: bucketName,
+                    Key: objectName,
+                    Retention: { Mode: 'GOVERNANCE', RetainUntilDate: new Date(Date.now() + 24 * 3600 * 1000) },
+                }),
+            'put an object legal hold': () =>
+                new PutObjectLegalHoldCommand({ Bucket: bucketName, Key: objectName, LegalHold: { Status: 'ON' } }),
+            'put an object lock configuration': () =>
+                new PutObjectLockConfigurationCommand({
+                    Bucket: bucketName,
+                    ObjectLockConfiguration: {
+                        ObjectLockEnabled: 'Enabled',
+                        Rule: { DefaultRetention: { Mode: 'GOVERNANCE', Days: 1 } },
+                    },
+                }),
+            'put a lifecycle expiration rule': () =>
+                new PutBucketLifecycleConfigurationCommand({
+                    Bucket: bucketName,
+                    LifecycleConfiguration: {
+                        Rules: [{ ID: 'expire', Status: 'Enabled', Filter: { Prefix: '' }, Expiration: { Days: 1 } }],
+                    },
+                }),
+            'delete the bucket': () => new DeleteBucketCommand({ Bucket: bucketName }),
+            'delete objects': () =>
+                new DeleteObjectsCommand({ Bucket: bucketName, Delete: { Objects: [{ Key: objectName }] } }),
+        };
+
+        Object.entries(writes).forEach(([write, command]) => {
+            it(`should not ${write}`, async () => {
+                await assertInvalidBucketState(s3.send(command()));
+                await s3.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectName }));
+            });
         });
 
-        it('should not put an object lock configuration', async () => {
-            await assertInvalidBucketState(
-                s3.send(
-                    new PutObjectLockConfigurationCommand({
-                        Bucket: bucketName,
-                        ObjectLockConfiguration: {
-                            ObjectLockEnabled: 'Enabled',
-                            Rule: { DefaultRetention: { Mode: 'GOVERNANCE', Days: 1 } },
-                        },
-                    }),
-                ),
+        it('should put a lifecycle rule without expiration', async () => {
+            await s3.send(
+                new PutBucketLifecycleConfigurationCommand({
+                    Bucket: bucketName,
+                    LifecycleConfiguration: {
+                        Rules: [
+                            {
+                                ID: 'abort',
+                                Status: 'Enabled',
+                                Filter: { Prefix: '' },
+                                AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+                            },
+                        ],
+                    },
+                }),
             );
-            const data = await s3.send(new GetObjectLockConfigurationCommand({ Bucket: bucketName }));
-            assert.strictEqual(data.ObjectLockConfiguration.Rule, undefined);
+        });
+
+        const itIfRestore = isNullKeyMetadataV1 || !hasColdStorage ? it.skip : it;
+        itIfRestore('should put an object restored from a cold location', async () => {
+            const archive = { archiveInfo: {}, restoreRequestedAt: new Date(0).toString(), restoreRequestedDays: 5 };
+            await fakeMetadataArchive(bucketName, objectName, undefined, archive);
+
+            const command = new PutObjectCommand({ Bucket: bucketName, Key: objectName, Body: 'restored' });
+            command.middlewareStack.add(
+                next => args => {
+                    // eslint-disable-next-line no-param-reassign
+                    args.request.headers['x-scal-s3-version-id'] = '';
+                    return next(args);
+                },
+                { step: 'build' },
+            );
+            await s3.send(command);
         });
     });
 });
