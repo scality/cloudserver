@@ -7,6 +7,7 @@ const {
     CopyObjectCommand,
     GetObjectCommand,
     HeadObjectCommand,
+    ListObjectVersionsCommand,
     GetObjectTaggingCommand,
     GetObjectAclCommand,
     PutObjectAclCommand,
@@ -302,6 +303,15 @@ describe('Object Version Copy', () => {
                 new CopyObjectCommand({ Bucket: sourceBucketName, Key: destObjName, CopySource: copySource }),
             );
             await successCopyCheck(null, res, originalMetadata, sourceBucketName, destObjName);
+            const head = await s3.send(
+                new HeadObjectCommand({ Bucket: sourceBucketName, Key: destObjName, VersionId: res.VersionId }),
+            );
+            const { Versions } = await s3.send(
+                new ListObjectVersionsCommand({ Bucket: sourceBucketName, Prefix: destObjName }),
+            );
+            const storedVersion = Versions.find(version => version.VersionId === res.VersionId);
+            assert.deepStrictEqual(res.CopyObjectResult.LastModified, storedVersion.LastModified);
+            assert.strictEqual(res.CopyObjectResult.LastModified.toUTCString(), head.LastModified.toUTCString());
         });
 
         it('should copy an object from a source to the same destination (update metadata)', async () => {
