@@ -170,6 +170,13 @@ describe('putBucketNotification API with tenant destinations', () => {
         assert.deepStrictEqual(await storedArns(), [globalArn]);
     });
 
+    it('should answer NoSuchBucket to a tenant ARN with the name of a global destination on a missing bucket', async () => {
+        sinon.stub(config, 'bucketNotificationDestinations').value([{ resource: 'target1', type: 'dummy' }]);
+        const [err] = await putNotification('nosuchbucket', ownerArn('target1'));
+        assert.strictEqual(err?.message, 'NoSuchBucket');
+        sinon.assert.notCalled(getAccountIds);
+    });
+
     it('should answer InternalError, and keep the stored configuration, when the record read fails', async () => {
         const [firstErr] = await putNotification(bucketName, globalArn);
         assert.ifError(firstErr);
