@@ -1,0 +1,705 @@
+[
+  {
+    "id": "K8",
+    "name": "Deny \"s3:GetObject\" on arn:aws:s3:::b",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Action does not apply to any resource(s) in statement",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Deny",
+          "Principal": "*",
+          "Action": "s3:GetObject",
+          "Resource": [
+            "arn:aws:s3:::b"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "K11",
+    "name": "Allow \"s3:PutBucketObjectLockConfiguration\" on arn:aws:s3:::b",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:PutBucketObjectLockConfiguration",
+          "Resource": [
+            "arn:aws:s3:::b"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "K12",
+    "name": "Allow \"s3:PutBucketObjectLockConfiguration\" on arn:aws:s3:::b/*",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Action does not apply to any resource(s) in statement",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:PutBucketObjectLockConfiguration",
+          "Resource": [
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "K14",
+    "name": "Allow \"scality:ListBucketOptionalObjectAttributes\" on arn:aws:s3:::b arn:aws:s3:::b/*",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "cloudserver": "accept",
+    "reason": "scality: actions are Scality-only, so CloudServer accepts them where AWS refuses",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "scality:ListBucketOptionalObjectAttributes",
+          "Resource": [
+            "arn:aws:s3:::b",
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "K17",
+    "name": "Allow \"s3:GetBucket*\" on arn:aws:s3:::b/*",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Action does not apply to any resource(s) in statement",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:GetBucket*",
+          "Resource": [
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "K18",
+    "name": "Allow \"s3:*Object\" on arn:aws:s3:::b",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Action does not apply to any resource(s) in statement",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:*Object",
+          "Resource": [
+            "arn:aws:s3:::b"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "R1",
+    "name": "Allow [\"s3:ReplicateObject\",\"s3:ReplicateDelete\"] on arn:aws:s3:::b/*",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:ReplicateObject",
+            "s3:ReplicateDelete"
+          ],
+          "Resource": [
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "R2",
+    "name": "Allow [\"s3:ReplicateDelete\"] on arn:aws:s3:::b/*",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:ReplicateDelete"
+          ],
+          "Resource": [
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "R3",
+    "name": "Allow [\"s3:ReplicateTags\"] on arn:aws:s3:::b/*",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:ReplicateTags"
+          ],
+          "Resource": [
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "R4",
+    "name": "Allow [\"s3:ObjectOwnerOverrideToBucketOwner\"] on arn:aws:s3:::b/*",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:ObjectOwnerOverrideToBucketOwner"
+          ],
+          "Resource": [
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "R5",
+    "name": "Allow [\"s3:GetAccelerateConfiguration\"] on arn:aws:s3:::b",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:GetAccelerateConfiguration"
+          ],
+          "Resource": [
+            "arn:aws:s3:::b"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "R6",
+    "name": "Allow [\"s3:GetBucketPublicAccessBlock\"] on arn:aws:s3:::b",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:GetBucketPublicAccessBlock"
+          ],
+          "Resource": [
+            "arn:aws:s3:::b"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "R7",
+    "name": "Allow [\"s3:PutObjectVersionTagging\"] on arn:aws:s3:::b/*",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:PutObjectVersionTagging"
+          ],
+          "Resource": [
+            "arn:aws:s3:::b/*"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q1",
+    "name": "empty Action on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Missing required field Action cannot be empty!",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [],
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q2",
+    "name": "NotAction beside Action",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Statement/policy already has instance of Action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:GetObject",
+          "Resource": "arn:aws:s3:::b/*",
+          "NotAction": "s3:PutObject"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q3a",
+    "name": "NotResource beside Resource",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Statement/policy already has instance of Resource",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:GetObject",
+          "Resource": "arn:aws:s3:::b/*",
+          "NotResource": "arn:aws:s3:::b/private/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q3b",
+    "name": "NotPrincipal beside Principal",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Statement/policy already has instance of Principal",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:GetObject",
+          "Resource": "arn:aws:s3:::b/*",
+          "NotPrincipal": {
+            "AWS": "arn:aws:iam::123456789012:root"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q4",
+    "name": "s3:ListAllMyBuckets on the bucket",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:ListAllMyBuckets",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q5a",
+    "name": "s3:CreateAccessPoint on the bucket",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:CreateAccessPoint",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q5b",
+    "name": "s3:CreateAccessPoint on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:CreateAccessPoint",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q5c",
+    "name": "s3:CreateJob on the bucket",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:CreateJob",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q5d",
+    "name": "s3:CreateJob on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:CreateJob",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q6a",
+    "name": "s3:GetObject on arn:aws:s3:::b*",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid resource",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:GetObject",
+          "Resource": "arn:aws:s3:::b*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q6b",
+    "name": "s3:ListBucket on arn:aws:s3:::b*",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid resource",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:ListBucket",
+          "Resource": "arn:aws:s3:::b*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q8",
+    "name": "s3:GetObjectTorrent on the bucket",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Action does not apply to any resource(s) in statement",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:GetObjectTorrent",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q9a",
+    "name": "s3:CreateBucket* on the bucket",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:CreateBucket*",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q9b",
+    "name": "s3:CreateBucket* on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Action does not apply to any resource(s) in statement",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:CreateBucket*",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q10a",
+    "name": "s3:Create* on the bucket",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:Create*",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q10b",
+    "name": "s3:*Bucket on the bucket",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:*Bucket",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q11",
+    "name": "s3:*Bucket* on the objects",
+    "aws": "accept",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:*Bucket*",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q12a",
+    "name": "foo:GetObject on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "foo:GetObject",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q12b",
+    "name": "foo:* on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "foo:*",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q13",
+    "name": "s3:?oo on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:?oo",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q14",
+    "name": "s3:CreateBucket on the bucket",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:CreateBucket",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q15",
+    "name": "s3:Foo on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:Foo",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q16a",
+    "name": "s3:ListAccessPoint* on the bucket",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:ListAccessPoint*",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q16b",
+    "name": "s3:*AccessPoint* on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:*AccessPoint*",
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q16c",
+    "name": "s3:*Job* on the bucket",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:*Job*",
+          "Resource": "arn:aws:s3:::b"
+        }
+      ]
+    }
+  },
+  {
+    "id": "Q17",
+    "name": "s3:ListAllMyBuckets with s3:GetObject on the objects",
+    "aws": "refuse",
+    "message": "MalformedPolicy: Policy has invalid action",
+    "policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": [
+            "s3:ListAllMyBuckets",
+            "s3:GetObject"
+          ],
+          "Resource": "arn:aws:s3:::b/*"
+        }
+      ]
+    }
+  }
+]

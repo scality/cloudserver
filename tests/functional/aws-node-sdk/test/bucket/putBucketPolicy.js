@@ -11,6 +11,7 @@ const {
 
 const getConfig = require('../support/config');
 const BucketUtility = require('../../lib/utility/bucket-util');
+const awsCheckedPolicies = require('./awsCheckedBucketPolicies.json');
 
 const bucket = 'policyputtestbucket';
 const basicStatement = {
@@ -471,6 +472,41 @@ describe('aws-sdk test put bucket policy', () => {
                     throw new Error('Expected NoSuchBucketPolicy error');
                 } catch (err) {
                     assert.strictEqual(err.name, 'NoSuchBucketPolicy');
+                }
+            });
+        });
+    });
+
+    // Each policy in the fixture was put on AWS S3 on 2026-12-21: `aws` is its
+    // answer and `message` the error text. A case with a `cloudserver` field is
+    // a known difference, and `reason` says why. The policies are written for a
+    // bucket named b; the real bucket name replaces it.
+    describe('policies checked on AWS', () => {
+        const awsBucket = `policyawstest-${Date.now()}`;
+
+        beforeEach(() => s3.send(new CreateBucketCommand({ Bucket: awsBucket })));
+
+        afterEach(() => s3.send(new DeleteBucketCommand({ Bucket: awsBucket })));
+
+        awsCheckedPolicies.forEach(({ id, name, aws, message, cloudserver, policy }) => {
+            const expected = cloudserver || aws;
+            const params = {
+                Bucket: awsBucket,
+                Policy: JSON.stringify(policy).split('arn:aws:s3:::b').join(`arn:aws:s3:::${awsBucket}`),
+            };
+            if (expected === 'accept') {
+                it(`${id}: should accept ${name}`, async () => {
+                    await s3.send(new PutBucketPolicyCommand(params));
+                });
+                return;
+            }
+            it(`${id}: should refuse ${name} like AWS`, async () => {
+                try {
+                    await s3.send(new PutBucketPolicyCommand(params));
+                    throw new Error('Expected MalformedPolicy error');
+                } catch (err) {
+                    assert.strictEqual(`${err.name}: ${err.message}`, message);
+                    assertError(err, 'MalformedPolicy');
                 }
             });
         });
