@@ -1,6 +1,13 @@
 const assert = require('assert');
 const { errors } = require('@scality/arsenal');
-const { S3Client, CreateBucketCommand, DeleteBucketCommand, PutBucketPolicyCommand } = require('@aws-sdk/client-s3');
+const {
+    S3Client,
+    CreateBucketCommand,
+    DeleteBucketCommand,
+    GetBucketPolicyCommand,
+    ListBucketsCommand,
+    PutBucketPolicyCommand,
+} = require('@aws-sdk/client-s3');
 
 const getConfig = require('../support/config');
 const BucketUtility = require('../../lib/utility/bucket-util');
@@ -54,6 +61,110 @@ function generateRandomString(length) {
 
     return [...Array(length)].map(() => allowedCharacters[~~(Math.random() * allowedCharactersLength)]).join('');
 }
+
+// Each statement is [actions, resources, effect]. The effect is Allow when it
+// is not given. A resource is written after the bucket ARN: '' is
+// arn:aws:s3:::<bucket>, '/*' is arn:aws:s3:::<bucket>/*.
+// The expected results are what AWS returns.
+const bucketVersioning = ['s3:PutBucketVersioning'];
+const listBucket = ['s3:ListBucket'];
+const getObject = ['s3:GetObject'];
+const listBucketAndGetObject = ['s3:ListBucket', 's3:GetObject'];
+const actionResourceCases = [
+    { name: 'a bucket action on the bucket', statements: [[bucketVersioning, ['']]], valid: true },
+    { name: 'a bucket action on the objects', statements: [[bucketVersioning, ['/*']]], valid: false },
+    {
+        name: 'a bucket action on the bucket and the objects',
+        statements: [[bucketVersioning, ['', '/*']]],
+        valid: true,
+    },
+    { name: 's3:ListBucket on the bucket and the objects', statements: [[listBucket, ['', '/*']]], valid: true },
+    {
+        name: 's3:PutBucketObjectLockConfiguration on the bucket and the objects',
+        statements: [[['s3:PutBucketObjectLockConfiguration'], ['', '/*']]],
+        valid: true,
+    },
+    {
+        name: 's3:GetBucketObjectLockConfiguration on the bucket and the objects',
+        statements: [[['s3:GetBucketObjectLockConfiguration'], ['', '/*']]],
+        valid: true,
+    },
+    {
+        name: 's3:GetBucketObjectLockConfiguration on the bucket',
+        statements: [[['s3:GetBucketObjectLockConfiguration'], ['']]],
+        valid: true,
+    },
+    { name: 'an object action on the objects', statements: [[getObject, ['/*']]], valid: true },
+    { name: 'an object action on one object', statements: [[getObject, ['/key']]], valid: true },
+    { name: 'an object action on the bucket', statements: [[getObject, ['']]], valid: false },
+    { name: 'an object action on the bucket and the objects', statements: [[getObject, ['', '/*']]], valid: true },
+    {
+        name: 's3:BypassGovernanceRetention on the objects',
+        statements: [[['s3:BypassGovernanceRetention'], ['/*']]],
+        valid: true,
+    },
+    {
+        name: 's3:BypassGovernanceRetention on the bucket',
+        statements: [[['s3:BypassGovernanceRetention'], ['']]],
+        valid: false,
+    },
+    {
+        name: 's3:ListMultipartUploadParts on the objects',
+        statements: [[['s3:ListMultipartUploadParts'], ['/*']]],
+        valid: true,
+    },
+    { name: 's3:AbortMultipartUpload on the bucket', statements: [[['s3:AbortMultipartUpload'], ['']]], valid: false },
+    {
+        name: 'a bucket action and an object action on the bucket',
+        statements: [[listBucketAndGetObject, ['']]],
+        valid: false,
+    },
+    {
+        name: 'a bucket action and an object action on the objects',
+        statements: [[listBucketAndGetObject, ['/*']]],
+        valid: false,
+    },
+    {
+        name: 'a bucket action and an object action on the bucket and the objects',
+        statements: [[listBucketAndGetObject, ['', '/*']]],
+        valid: true,
+    },
+    { name: 's3:* on the bucket', statements: [[['s3:*'], ['']]], valid: true },
+    { name: 's3:* on the objects', statements: [[['s3:*'], ['/*']]], valid: true },
+    { name: '* on the objects', statements: [[['*'], ['/*']]], valid: true },
+    { name: 's3:Get* on the bucket', statements: [[['s3:Get*'], ['']]], valid: true },
+    { name: 's3:Get* on the objects', statements: [[['s3:Get*'], ['/*']]], valid: true },
+    { name: 's3:List* on the objects', statements: [[['s3:List*'], ['/*']]], valid: true },
+    { name: 's3:GetObject* on the bucket', statements: [[['s3:GetObject*'], ['']]], valid: false },
+    { name: 's3:PutBucket* on the objects', statements: [[['s3:PutBucket*'], ['/*']]], valid: false },
+    { name: 's3:*Object* on the bucket', statements: [[['s3:*Object*'], ['']]], valid: true },
+    { name: 'a lowercase object action on the objects', statements: [[['s3:getobject'], ['/*']]], valid: true },
+    { name: 'a lowercase object action on the bucket', statements: [[['s3:getobject'], ['']]], valid: false },
+    { name: 'a string action on the bucket and the objects', statements: [['s3:ListBucket', ['', '/*']]], valid: true },
+    { name: 's3:*Accelerate* on the objects', statements: [[['s3:*Accelerate*'], ['/*']]], valid: false },
+    { name: 's3:Put*Lock* on the objects', statements: [[['s3:Put*Lock*'], ['/*']]], valid: false },
+    {
+        name: 'a Deny of s3:PutBucketObjectLockConfiguration on the bucket and the objects',
+        statements: [[['s3:PutBucketObjectLockConfiguration'], ['', '/*'], 'Deny']],
+        valid: true,
+    },
+    {
+        name: 'a valid Allow statement and an invalid Deny statement',
+        statements: [
+            [getObject, ['/*']],
+            [getObject, [''], 'Deny'],
+        ],
+        valid: false,
+    },
+    {
+        name: 'two statements when only one is valid',
+        statements: [
+            [getObject, ['/*']],
+            [getObject, ['']],
+        ],
+        valid: false,
+    },
+];
 
 // Check for the expected error response code and status code.
 function assertError(err, expectedErr) {
@@ -307,6 +418,61 @@ describe('aws-sdk test put bucket policy', () => {
             } catch (err) {
                 assertError(err, 'MalformedPolicy');
             }
+        });
+    });
+
+    describe('action and resource rules', () => {
+        const resourceBucket = `policyresourcetest-${Date.now()}`;
+        let ownerCanonicalId;
+
+        before(async () => {
+            const { Owner } = await s3.send(new ListBucketsCommand({}));
+            ownerCanonicalId = Owner.ID;
+        });
+
+        beforeEach(() => s3.send(new CreateBucketCommand({ Bucket: resourceBucket })));
+
+        afterEach(() => s3.send(new DeleteBucketCommand({ Bucket: resourceBucket })));
+
+        function putPolicyParams(statements) {
+            const policy = JSON.stringify({
+                Version: '2012-10-17',
+                Statement: statements.map(([actions, resources, effect = 'Allow'], index) => ({
+                    Sid: `statement${index}`,
+                    Effect: effect,
+                    Principal: { CanonicalUser: ownerCanonicalId },
+                    Action: actions,
+                    Resource: resources.map(resource => `arn:aws:s3:::${resourceBucket}${resource}`),
+                })),
+            });
+            return { Bucket: resourceBucket, Policy: policy };
+        }
+
+        actionResourceCases.forEach(({ name, statements, valid }) => {
+            if (valid) {
+                it(`should accept ${name}`, async () => {
+                    await s3.send(new PutBucketPolicyCommand(putPolicyParams(statements)));
+                    const { Policy } = await s3.send(new GetBucketPolicyCommand({ Bucket: resourceBucket }));
+                    assert.strictEqual(JSON.parse(Policy).Statement.length, statements.length);
+                });
+                return;
+            }
+            it(`should refuse ${name} with 400 MalformedPolicy`, async () => {
+                try {
+                    await s3.send(new PutBucketPolicyCommand(putPolicyParams(statements)));
+                    throw new Error('Expected MalformedPolicy error');
+                } catch (err) {
+                    assertError(err, 'MalformedPolicy');
+                    assert.strictEqual(err.message, 'Action does not apply to any resource(s) in statement');
+                }
+                // The refused policy is not stored.
+                try {
+                    await s3.send(new GetBucketPolicyCommand({ Bucket: resourceBucket }));
+                    throw new Error('Expected NoSuchBucketPolicy error');
+                } catch (err) {
+                    assert.strictEqual(err.name, 'NoSuchBucketPolicy');
+                }
+            });
         });
     });
 });
