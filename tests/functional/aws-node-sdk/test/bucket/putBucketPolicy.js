@@ -475,4 +475,40 @@ describe('aws-sdk test put bucket policy', () => {
             });
         });
     });
+
+    // The wildcard bucket names are refused by CloudServer's own resource
+    // check, as AWS does: the answer and error text are what AWS returned.
+    describe('wildcard bucket names in a resource', () => {
+        const wildcardBucket = `policywildcardtest-${Date.now()}`;
+
+        beforeEach(() => s3.send(new CreateBucketCommand({ Bucket: wildcardBucket })));
+
+        afterEach(() => s3.send(new DeleteBucketCommand({ Bucket: wildcardBucket })));
+
+        [
+            ['s3:GetObject', 'a bucket name wildcard on an object action'],
+            ['s3:ListBucket', 'a bucket name wildcard on a bucket action'],
+        ].forEach(([action, name]) => {
+            it(`should refuse ${name} with MalformedPolicy: Policy has invalid resource`, async () => {
+                const policy = JSON.stringify({
+                    Version: '2012-10-17',
+                    Statement: [
+                        {
+                            Effect: 'Allow',
+                            Principal: '*',
+                            Action: action,
+                            Resource: `arn:aws:s3:::${wildcardBucket.slice(0, 1)}*`,
+                        },
+                    ],
+                });
+                try {
+                    await s3.send(new PutBucketPolicyCommand({ Bucket: wildcardBucket, Policy: policy }));
+                    throw new Error('Expected MalformedPolicy error');
+                } catch (err) {
+                    assertError(err, 'MalformedPolicy');
+                    assert.strictEqual(err.message, 'Policy has invalid resource');
+                }
+            });
+        });
+    });
 });
