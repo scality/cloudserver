@@ -32,7 +32,7 @@
         "@opentelemetry/instrumentation-http": "~0.222.0",
         "@opentelemetry/instrumentation-ioredis": "~0.70.0",
         "@opentelemetry/instrumentation-mongodb": "~0.75.0",
-        "@scality/arsenal": "git+https://github.com/scality/arsenal#757501bb07bca5b82796c493cc0523bce3b044d0",
+        "@scality/arsenal": "git+https://github.com/scality/arsenal#735ec934d7ca893af7ea3aa1c145756139a16ced",
         "@scality/bucketclient": "scality/bucketclient#8.3.0",
         "@scality/cloudserverclient": "1.0.13",
         "@scality/scubaclient": "1.2.2",
