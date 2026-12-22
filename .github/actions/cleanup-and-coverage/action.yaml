@@ -29,10 +29,29 @@ runs:
         for profile in $INPUT_PROFILES; do
           PROFILES="${PROFILES} --profile ${profile}"
         done
+        docker compose ${PROFILES} stop
+        CLOUDSERVER=$(docker compose ${PROFILES} ps -a -q cloudserver)
+        if [ -n "$CLOUDSERVER" ]; then
+          EXIT_CODE=$(docker inspect -f '{{.State.ExitCode}}' "$CLOUDSERVER")
+        fi
         docker compose ${PROFILES} down
+
+        # Cloudserver must drain and stop by itself, every worker included,
+        # rather than being killed when the stop timeout expires
+        if [ -n "$CLOUDSERVER" ]; then
+          LOG="/tmp/artifacts/${INPUT_JOB_NAME}/s3.log"
+          STOPPING=$(grep -c '"message":"server shutting down"' "$LOG" || true)
+          STOPPED=$(grep -c '"message":"server stopped"' "$LOG" || true)
+          FORCED=$(grep -c '"message":"server forced to stop"' "$LOG" || true)
+          if [ "$EXIT_CODE" != 0 ] || [ "${STOPPING:-0}" = 0 ] || [ "$STOPPING" != "$STOPPED" ] || [ "${FORCED:-0}" != 0 ]; then
+            echo "::error::cloudserver did not stop gracefully: exit code ${EXIT_CODE}, ${STOPPED} of ${STOPPING} servers stopped, ${FORCED:-0} forced to stop"
+            exit 1
+          fi
+        fi
       shell: bash
       env:
         INPUT_PROFILES: ${{ inputs.profiles }}
+        INPUT_JOB_NAME: ${{ inputs.job-name }}
       working-directory: .github/docker
 
     - name: Upload coverage reports to Codecov
