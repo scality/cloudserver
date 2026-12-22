@@ -690,6 +690,36 @@ jobs:
           source: /tmp/artifacts
         if: always()
 
+  # Stops cloudserver with requests in flight. The tests start their own server,
+  # as stopping the one shared by the other suites would break them.
+  shutdown-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: yarn
+      - name: install dependencies
+        run: yarn install --frozen-lockfile --network-concurrency 1
+      - name: Run shutdown tests
+        run: yarn run cover ft_shutdown
+      - name: Upload test results to Codecov
+        uses: codecov/test-results-action@v1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: '**/junit/*junit*.xml'
+          flags: shutdown-tests
+        if: always() && !cancelled()
+      - name: Upload coverage reports to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          directory: ./coverage/test
+          flags: shutdown-tests
+        if: ${{ !cancelled() }}
+
   # Configure and run as Integration run S3C tests
   # Like the jobs above, each variant runs in 2 shards. Shard 1 runs the object
   # tests, the longest step. Shard 2 runs all the other steps.
