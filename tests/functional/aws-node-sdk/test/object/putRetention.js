@@ -8,6 +8,7 @@ const {
     PutObjectRetentionCommand,
     PutBucketPolicyCommand,
 } = require('@aws-sdk/client-s3');
+const { errorInstances } = require('@scality/arsenal');
 
 const withV4 = require('../support/withV4');
 const BucketUtility = require('../../lib/utility/bucket-util');
@@ -188,6 +189,13 @@ describe('PUT object retention iam action and version id', () => {
             };
         }
 
+        function cbWithError(done) {
+            return err => {
+                assert.strictEqual(err.$metadata.httpStatusCode, errorInstances.AccessDenied.code);
+                done();
+            };
+        }
+
         beforeEach(async () => {
             await s3.send(
                 new CreateBucketCommand({
@@ -212,41 +220,12 @@ describe('PUT object retention iam action and version id', () => {
             },
             {
                 action: 's3:PutObjectVersionRetention',
-                expectedResult: 'refuse',
+                expectedResult: 'deny',
+                callback: cbWithError,
             },
         ];
 
         policyTestCases.forEach(testCase => {
-            if (testCase.expectedResult === 'refuse') {
-                // The version-specific action does not exist (the plain action also
-                // covers a version id), so a policy granting it cannot be stored.
-                it(`should refuse a policy granting ${testCase.action}`, async () => {
-                    const bucketPolicy = {
-                        Version: '2012-10-17',
-                        Statement: [
-                            {
-                                Sid: 'AllowRetention',
-                                Effect: 'Allow',
-                                Principal: '*',
-                                Action: [testCase.action],
-                                Resource: [`arn:aws:s3:::${testBucket}/*`],
-                            },
-                        ],
-                    };
-                    try {
-                        await s3.send(
-                            new PutBucketPolicyCommand({ Bucket: testBucket, Policy: JSON.stringify(bucketPolicy) }),
-                        );
-                        throw new Error('Expected MalformedPolicy error');
-                    } catch (err) {
-                        assert.strictEqual(err.name, 'MalformedPolicy');
-                        assert.strictEqual(err.$metadata.httpStatusCode, 400);
-                        assert.strictEqual(err.message, 'Policy has invalid action');
-                    }
-                });
-                return;
-            }
-
             describe(`with ${testCase.action} policy`, () => {
                 beforeEach(done => {
                     const statement = {
