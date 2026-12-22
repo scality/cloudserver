@@ -1305,10 +1305,10 @@
   resolved "https://registry.yarnpkg.com/@rtsao/scc/-/scc-1.1.0.tgz#927dd2fae9bc3361403ac2c7a00c32ddce9ad7e8"
   integrity sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==
 
-"@scality/arsenal@8.6.11":
-  version "8.6.11"
-  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.11.tgz#fe17c7c3705e4d71ebc59ddc2175330bffff03ee"
-  integrity sha512-OxbcQYhhqSBEXb/vz7eRoPObs6KVJsU1PYLdLGlcSVS1pehlS1/k7Gv9XaiZAeE7Wlf33obtKBiTHXxGwJH4/A==
+"@scality/arsenal@8.6.13":
+  version "8.6.13"
+  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.13.tgz#243d03e964164a4368f22480f908c94bbe054f88"
+  integrity sha512-59XpyoH+7wG4q9imX1X8eTUqv2K17cwQU8tyxn9pQ/oYax6g4THFnTAquWIHi3U7m+G1x5tUFq7A7siC2Wlu/g==
   dependencies:
     "@aws-sdk/client-kms" "^3.975.0"
     "@aws-sdk/client-s3" "^3.975.0"
@@ -1323,7 +1323,7 @@
     "@opentelemetry/sdk-node" "^0.223.0"
     "@opentelemetry/sdk-trace-base" "^2.12.0"
     "@scality/hdclient" "^1.3.2"
-    "@smithy/node-http-handler" "^4.4.0"
+    "@smithy/node-http-handler" "^4.14.2"
     "@smithy/protocol-http" "^5.3.5"
     JSONStream "^1.3.5"
     agentkeepalive "^4.6.0"
@@ -1622,7 +1622,7 @@
     "@smithy/types" "^3.7.2"
     tslib "^2.6.2"
 
-"@smithy/node-http-handler@^4.12.1", "@smithy/node-http-handler@^4.4.0":
+"@smithy/node-http-handler@^4.12.1", "@smithy/node-http-handler@^4.14.2", "@smithy/node-http-handler@^4.4.0":
   version "4.14.2"
   resolved "https://registry.yarnpkg.com/@smithy/node-http-handler/-/node-http-handler-4.14.2.tgz#b3b44ed33af388322f13a1fd48694d1f9d490507"
   integrity sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==
@@ -7226,7 +7226,7 @@ webidl-conversions@^7.0.0:
     fast-safe-stringify "^2.1.1"
     safe-json-stringify "^1.2.0"
 
-werelogs@scality/werelogs#8.2.5, "werelogs@scality/werelogs#semver:^8.2.4":
+"werelogs@github:scality/werelogs#8.2.5", werelogs@scality/werelogs#8.2.5, "werelogs@scality/werelogs#semver:^8.2.4":
   version "8.2.5"
   resolved "https://codeload.github.com/scality/werelogs/tar.gz/41188826d661227f98ebaaeda7df5e5862809bc7"
   dependencies:
