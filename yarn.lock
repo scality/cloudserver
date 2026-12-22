@@ -1314,10 +1314,10 @@
   resolved "https://registry.yarnpkg.com/@protobufjs/utf8/-/utf8-1.1.2.tgz#78d476333d85d5b1c792e257bca74ba080da49a4"
   integrity sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==
 
-"@scality/arsenal@8.6.12":
-  version "8.6.12"
-  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.12.tgz#80866271254d4c6df03a0c1f7f9ef28fed632188"
-  integrity sha512-Be+Nb3Xc20Lf75lOkM5leDWm6B6cwp3fvs5f6UkNj+bViYZ38VZGET7F00H9OpOOaInVQFoAjHsXyuKITRf3lA==
+"@scality/arsenal@8.6.13":
+  version "8.6.13"
+  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.6.13.tgz#243d03e964164a4368f22480f908c94bbe054f88"
+  integrity sha512-59XpyoH+7wG4q9imX1X8eTUqv2K17cwQU8tyxn9pQ/oYax6g4THFnTAquWIHi3U7m+G1x5tUFq7A7siC2Wlu/g==
   dependencies:
     "@aws-sdk/client-kms" "^3.975.0"
     "@aws-sdk/client-s3" "^3.975.0"
@@ -7037,7 +7037,7 @@ webidl-conversions@^7.0.0:
     fast-safe-stringify "^2.1.1"
     safe-json-stringify "^1.2.0"
 
-werelogs@scality/werelogs#8.2.5, "werelogs@scality/werelogs#semver:^8.2.4":
+"werelogs@github:scality/werelogs#8.2.5", werelogs@scality/werelogs#8.2.5, "werelogs@scality/werelogs#semver:^8.2.4":
   version "8.2.5"
   resolved "https://codeload.github.com/scality/werelogs/tar.gz/41188826d661227f98ebaaeda7df5e5862809bc7"
   dependencies:
