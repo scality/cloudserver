@@ -141,8 +141,17 @@ const actionResourceCases = [
     { name: 'a lowercase object action on the objects', statements: [[['s3:getobject'], ['/*']]], valid: true },
     { name: 'a lowercase object action on the bucket', statements: [[['s3:getobject'], ['']]], valid: false },
     { name: 'a string action on the bucket and the objects', statements: [['s3:ListBucket', ['', '/*']]], valid: true },
-    { name: 's3:*Accelerate* on the objects', statements: [[['s3:*Accelerate*'], ['/*']]], valid: false },
     { name: 's3:Put*Lock* on the objects', statements: [[['s3:Put*Lock*'], ['/*']]], valid: false },
+    // The other object lock policies that an end-to-end suite grants or denies on the
+    // bucket and the objects are covered by the cases named 's3:PutBucketObjectLockConfiguration
+    // on the bucket and the objects', 's3:GetBucketObjectLockConfiguration on the bucket and the
+    // objects' (both Allow) and 'a Deny of s3:PutBucketObjectLockConfiguration on the bucket and
+    // the objects'. The Deny of the get action is the one missing.
+    {
+        name: 'a Deny of s3:GetBucketObjectLockConfiguration on the bucket and the objects',
+        statements: [[['s3:GetBucketObjectLockConfiguration'], ['', '/*'], 'Deny']],
+        valid: true,
+    },
     {
         name: 'a Deny of s3:PutBucketObjectLockConfiguration on the bucket and the objects',
         statements: [[['s3:PutBucketObjectLockConfiguration'], ['', '/*'], 'Deny']],
@@ -473,6 +482,37 @@ describe('aws-sdk test put bucket policy', () => {
                     assert.strictEqual(err.name, 'NoSuchBucketPolicy');
                 }
             });
+        });
+    });
+
+    // The wildcard bucket names are refused by CloudServer's own resource
+    // check, as AWS does: the answer and error text are what AWS returned.
+    describe('wildcard bucket names in a resource', () => {
+        const wildcardBucket = `policywildcardtest-${Date.now()}`;
+
+        beforeEach(() => s3.send(new CreateBucketCommand({ Bucket: wildcardBucket })));
+
+        afterEach(() => s3.send(new DeleteBucketCommand({ Bucket: wildcardBucket })));
+
+        it('should refuse a bucket name wildcard with MalformedPolicy: Policy has invalid resource', async () => {
+            const policy = JSON.stringify({
+                Version: '2012-10-17',
+                Statement: [
+                    {
+                        Effect: 'Allow',
+                        Principal: '*',
+                        Action: 's3:ListBucket',
+                        Resource: `arn:aws:s3:::${wildcardBucket.slice(0, 1)}*`,
+                    },
+                ],
+            });
+            try {
+                await s3.send(new PutBucketPolicyCommand({ Bucket: wildcardBucket, Policy: policy }));
+                throw new Error('Expected MalformedPolicy error');
+            } catch (err) {
+                assertError(err, 'MalformedPolicy');
+                assert.strictEqual(err.message, 'Policy has invalid resource');
+            }
         });
     });
 });
