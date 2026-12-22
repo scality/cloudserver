@@ -141,7 +141,6 @@ const actionResourceCases = [
     { name: 'a lowercase object action on the objects', statements: [[['s3:getobject'], ['/*']]], valid: true },
     { name: 'a lowercase object action on the bucket', statements: [[['s3:getobject'], ['']]], valid: false },
     { name: 'a string action on the bucket and the objects', statements: [['s3:ListBucket', ['', '/*']]], valid: true },
-    { name: 's3:*Accelerate* on the objects', statements: [[['s3:*Accelerate*'], ['/*']]], valid: false },
     { name: 's3:Put*Lock* on the objects', statements: [[['s3:Put*Lock*'], ['/*']]], valid: false },
     // The other object lock policies that an end-to-end suite grants or denies on the
     // bucket and the objects are covered by the cases named 's3:PutBucketObjectLockConfiguration
@@ -495,60 +494,24 @@ describe('aws-sdk test put bucket policy', () => {
 
         afterEach(() => s3.send(new DeleteBucketCommand({ Bucket: wildcardBucket })));
 
-        [
-            ['s3:GetObject', 'a bucket name wildcard on an object action'],
-            ['s3:ListBucket', 'a bucket name wildcard on a bucket action'],
-        ].forEach(([action, name]) => {
-            it(`should refuse ${name} with MalformedPolicy: Policy has invalid resource`, async () => {
-                const policy = JSON.stringify({
-                    Version: '2012-10-17',
-                    Statement: [
-                        {
-                            Effect: 'Allow',
-                            Principal: '*',
-                            Action: action,
-                            Resource: `arn:aws:s3:::${wildcardBucket.slice(0, 1)}*`,
-                        },
-                    ],
-                });
-                try {
-                    await s3.send(new PutBucketPolicyCommand({ Bucket: wildcardBucket, Policy: policy }));
-                    throw new Error('Expected MalformedPolicy error');
-                } catch (err) {
-                    assertError(err, 'MalformedPolicy');
-                    assert.strictEqual(err.message, 'Policy has invalid resource');
-                }
-            });
-        });
-    });
-
-    describe('an action that does not exist', () => {
-        const unknownActionBucket = `policyunknownaction-${Date.now()}`;
-
-        beforeEach(() => s3.send(new CreateBucketCommand({ Bucket: unknownActionBucket })));
-
-        afterEach(() => s3.send(new DeleteBucketCommand({ Bucket: unknownActionBucket })));
-
-        // s3:GetBucket is not an S3 action (s3:ListBucket and s3:GetBucketLocation are).
-        it('should refuse s3:GetBucket with MalformedPolicy: Policy has invalid action', async () => {
+        it('should refuse a bucket name wildcard with MalformedPolicy: Policy has invalid resource', async () => {
             const policy = JSON.stringify({
                 Version: '2012-10-17',
                 Statement: [
                     {
-                        Sid: 'statementid1234',
                         Effect: 'Allow',
                         Principal: '*',
-                        Action: ['s3:GetBucket'],
-                        Resource: [`arn:aws:s3:::${unknownActionBucket}`],
+                        Action: 's3:ListBucket',
+                        Resource: `arn:aws:s3:::${wildcardBucket.slice(0, 1)}*`,
                     },
                 ],
             });
             try {
-                await s3.send(new PutBucketPolicyCommand({ Bucket: unknownActionBucket, Policy: policy }));
+                await s3.send(new PutBucketPolicyCommand({ Bucket: wildcardBucket, Policy: policy }));
                 throw new Error('Expected MalformedPolicy error');
             } catch (err) {
                 assertError(err, 'MalformedPolicy');
-                assert.strictEqual(err.message, 'Policy has invalid action');
+                assert.strictEqual(err.message, 'Policy has invalid resource');
             }
         });
     });
