@@ -1352,9 +1352,9 @@
   optionalDependencies:
     ioctl "^2.0.2"
 
-"@scality/arsenal@git+https://github.com/scality/arsenal#a18eabeb7e41d9cb1f7ab0206b21d69ef9d38f72":
+"@scality/arsenal@git+https://github.com/scality/arsenal#757501bb07bca5b82796c493cc0523bce3b044d0":
   version "8.6.13"
-  resolved "git+https://github.com/scality/arsenal#a18eabeb7e41d9cb1f7ab0206b21d69ef9d38f72"
+  resolved "git+https://github.com/scality/arsenal#757501bb07bca5b82796c493cc0523bce3b044d0"
   dependencies:
     "@aws-sdk/client-kms" "^3.975.0"
     "@aws-sdk/client-s3" "^3.975.0"
