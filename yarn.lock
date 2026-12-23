@@ -1314,10 +1314,10 @@
   resolved "https://registry.yarnpkg.com/@protobufjs/utf8/-/utf8-1.1.2.tgz#78d476333d85d5b1c792e257bca74ba080da49a4"
   integrity sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==
 
-"@scality/arsenal@8.7.13", "@scality/arsenal@^8.6.0-0":
-  version "8.7.13"
-  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.7.13.tgz#1fdedd119c1978c1bc2148bb1bafd798f7813322"
-  integrity sha512-vbQ1oQg3q2v02jOFu7jlZTTjZ+5SS7RU05xXUqBMDQx8Rz1Qid7tO0PJ4Jc8IJXvmYei8dmcOIMUPDLeef0n0w==
+"@scality/arsenal@8.7.15", "@scality/arsenal@^8.6.0-0":
+  version "8.7.15"
+  resolved "https://registry.yarnpkg.com/@scality/arsenal/-/arsenal-8.7.15.tgz#19c4d6f07808322b206f768341dc207e421cc206"
+  integrity sha512-GDy4DkZJQwKZxvpV4MzL2RBq5qqN2y8Vw3EMDWC9Qd/l4Y7BlChYqnoJBqG+5DlLni1OBfbPEpd6qtPNOouPKA==
   dependencies:
     "@aws-sdk/client-kms" "^3.975.0"
     "@aws-sdk/client-s3" "^3.975.0"
@@ -1353,10 +1353,10 @@
     simple-glob "^0.2.0"
     socket.io "^4.8.0"
     socket.io-client "^4.8.0"
-    sproxydclient "github:scality/sproxydclient#8.2.3"
+    sproxydclient "github:scality/sproxydclient#8.2.4"
     utf8 "^3.0.0"
     uuid "^11.1.0"
-    werelogs scality/werelogs#8.2.5
+    werelogs scality/werelogs#8.3.0
     xml2js "^0.6.2"
   optionalDependencies:
     ioctl "^2.0.2"
@@ -4494,6 +4494,19 @@ joi@^18.0.1:
     "@hapi/topo" "^6.0.2"
     "@standard-schema/spec" "^1.1.0"
 
+joi@^18.3.2:
+  version "18.3.2"
+  resolved "https://registry.yarnpkg.com/joi/-/joi-18.3.2.tgz#ca16b431106d9af32a0436aff474d3992230c788"
+  integrity sha512-iUivApKYw5GpZmq2Sy6El99j7noo8QSUFZlyQtr3HCkosC/b5wKF6/Y3teiHIlaM8WI38sAT3P+51rB0lhAhJA==
+  dependencies:
+    "@hapi/address" "^5.1.1"
+    "@hapi/formula" "^3.0.2"
+    "@hapi/hoek" "^11.0.7"
+    "@hapi/pinpoint" "^2.0.1"
+    "@hapi/tlds" "^1.1.1"
+    "@hapi/topo" "^6.0.2"
+    "@standard-schema/spec" "^1.1.0"
+
 joycon@^3.1.1:
   version "3.1.1"
   resolved "https://registry.yarnpkg.com/joycon/-/joycon-3.1.1.tgz#bce8596d6ae808f8b68168f5fc69280996894f03"
@@ -6450,13 +6463,13 @@ split2@^4.0.0:
   resolved "https://registry.yarnpkg.com/split2/-/split2-4.2.0.tgz#c9c5920904d148bab0b9f67145f245a86aadbfa4"
   integrity sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==
 
-"sproxydclient@github:scality/sproxydclient#8.2.3":
-  version "8.2.3"
-  resolved "https://codeload.github.com/scality/sproxydclient/tar.gz/31cdab50c1c17104d8f009be87a2863df6a697a6"
+"sproxydclient@github:scality/sproxydclient#8.2.4":
+  version "8.2.4"
+  resolved "https://codeload.github.com/scality/sproxydclient/tar.gz/790a88ae22b52938c44933b693e2debb46e6e027"
   dependencies:
     async "^3.2.6"
     httpagent "github:scality/httpagent#1.1.1"
-    werelogs scality/werelogs#8.2.5
+    werelogs "scality/werelogs#semver:^8.3.0"
 
 sql-where-parser@^2.2.1:
   version "2.2.1"
@@ -6995,6 +7008,14 @@ werelogs@scality/werelogs#8.2.5, "werelogs@scality/werelogs#semver:^8.2.4":
   resolved "https://codeload.github.com/scality/werelogs/tar.gz/41188826d661227f98ebaaeda7df5e5862809bc7"
   dependencies:
     fast-safe-stringify "^2.1.1"
+    safe-json-stringify "^1.2.0"
+
+werelogs@scality/werelogs#8.3.0, "werelogs@scality/werelogs#semver:^8.3.0":
+  version "8.3.0"
+  resolved "https://codeload.github.com/scality/werelogs/tar.gz/e6549941954e4e1d666992dea7fae44ea4089aa3"
+  dependencies:
+    fast-safe-stringify "^2.1.1"
+    joi "^18.3.2"
     safe-json-stringify "^1.2.0"
 
 "whatwg-url@^14.1.0 || ^13.0.0":
