@@ -548,6 +548,16 @@ describe('S3Server shutdown', () => {
         // The non-cluster process.exit branch is skipped in this path.
         assert.strictEqual(exitStub.callCount, 0);
     });
+
+    it('should flush OTEL before process.exit(1) on caughtExceptionShutdown (cluster primary)', async () => {
+        server.cluster = true;
+        server.worker = undefined;
+
+        await server.caughtExceptionShutdown();
+
+        sinon.assert.callOrder(tracingCloseStub, exitStub);
+        assert.strictEqual(exitStub.firstCall.args[0], 1);
+    });
 });
 
 describe('S3Server graceful drain', () => {
