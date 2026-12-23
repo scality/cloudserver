@@ -12,6 +12,7 @@ const logger = require('../../lib/utilities/logger');
 const { config: defaultConfig } = require('../../lib/Config');
 const tracing = require('@scality/arsenal/build/lib/tracing');
 const { S3Server } = require('../../lib/server');
+const { startRefillJob } = require('../../lib/api/apiUtils/rateLimit/refillJob');
 const { isHealthy, setShuttingDown } = require('../../lib/utilities/healthcheckHandler');
 
 describe('S3Server', () => {
@@ -288,6 +289,19 @@ describe('S3Server shutdown', () => {
 
     const fakeServer = () => ({ close: sinon.stub().yields(), closeAllConnections: sinon.stub() });
 
+    // A cluster worker which exits once it gets the given message
+    const makeWorker = ({ exitOn = 'cloudserver:shutdown' } = {}) => {
+        const worker = new EventEmitter();
+        worker.isDead = () => false;
+        worker.isConnected = () => true;
+        worker.send = sinon.stub().callsFake(message => {
+            if (message === exitOn) {
+                setImmediate(() => worker.emit('exit'));
+            }
+        });
+        return worker;
+    };
+
     it('should fail healthchecks on cleanUp', async () => {
         await server.cleanUp('SIGTERM');
         assert.strictEqual(isHealthy(), false);
@@ -345,26 +359,144 @@ describe('S3Server shutdown', () => {
         sinon.assert.callOrder(apiServer.close, metricsServer.close, accessLoggerClose, tracingCloseStub, exitStub);
     });
 
+    it('should wait for responses failing while stopping to close before flushing access logs', async () => {
+        const accessLoggerClose = sinon.stub().resolves();
+        server.serverAccessLogger = { close: accessLoggerClose };
+        const res = new EventEmitter();
+        res.headersSent = true;
+        // handled by whoever wrote twice, as an unhandled error would crash
+        res.on('error', () => {});
+        const closed = sinon.spy();
+        res.on('close', closed);
+        server.inflightResponses.add(res);
+        server.servers = [
+            {
+                close: cb => {
+                    setImmediate(() => res.emit('error', new Error('write after end')));
+                    setTimeout(() => res.emit('close'), 50);
+                    cb();
+                },
+                closeAllConnections: sinon.stub(),
+            },
+        ];
+
+        await server.cleanUp('SIGTERM');
+        sinon.assert.callOrder(closed, accessLoggerClose, exitStub);
+    });
+
+    it('should keep refilling rate limit tokens until the requests in flight are done', async () => {
+        startRefillJob(logger);
+        const infoSpy = sinon.spy(logger, 'info');
+        const apiServer = fakeServer();
+        server.servers = [apiServer];
+        server.config.rateLimiting = { enabled: true };
+
+        await server.cleanUp('SIGTERM');
+        const stopped = infoSpy.withArgs('stopped token refill job');
+        sinon.assert.calledOnce(stopped);
+        sinon.assert.callOrder(apiServer.close, stopped, exitStub);
+    });
+
     it('should stop workers before closing metrics servers in cluster primary', async () => {
         const metricsServer = fakeServer();
         server.metricsServers = [metricsServer];
         server.cluster = true;
         server.worker = undefined;
 
-        const makeWorker = () => {
-            const worker = new EventEmitter();
-            worker.isDead = () => false;
-            worker.process = { kill: sinon.stub().callsFake(() => setImmediate(() => worker.emit('exit'))) };
-            return worker;
-        };
         const workers = { 1: makeWorker(), 2: makeWorker() };
         sinon.stub(cluster, 'workers').value(workers);
 
         await server.cleanUp('SIGTERM');
-        sinon.assert.calledOnceWithExactly(workers[1].process.kill, 'SIGTERM');
-        sinon.assert.calledOnceWithExactly(workers[2].process.kill, 'SIGTERM');
-        sinon.assert.callOrder(workers[1].process.kill, metricsServer.close, exitStub);
+        sinon.assert.calledOnceWithExactly(workers[1].send, 'cloudserver:shutdown');
+        sinon.assert.calledOnceWithExactly(workers[2].send, 'cloudserver:shutdown');
+        sinon.assert.callOrder(workers[1].send, metricsServer.close, exitStub);
         assert.strictEqual(exitStub.firstCall.args[0], 0);
+    });
+
+    it('should skip the delay and close remaining connections on a second signal', async () => {
+        const clock = sinon.useFakeTimers({ toFake: ['setTimeout'] });
+        const apiServer = fakeServer();
+        apiServer.close = sinon.stub();
+        apiServer.closeAllConnections.callsFake(() => apiServer.close.called && apiServer.close.yield());
+        server.servers = [apiServer];
+        server.config.shutdown = { delayMS: 60000, timeoutMS: 0 };
+
+        const done = server.cleanUp('SIGTERM');
+        await clock.tickAsync(1000);
+        assert.strictEqual(apiServer.close.callCount, 0);
+        server.forceStop('SIGTERM');
+        await done;
+        sinon.assert.callOrder(apiServer.close, apiServer.closeAllConnections);
+        assert.strictEqual(exitStub.callCount, 1);
+        assert.strictEqual(exitStub.firstCall.args[0], 0);
+    });
+
+    it('should wait for a worker failing while stopping to exit', async () => {
+        const metricsServer = fakeServer();
+        server.metricsServers = [metricsServer];
+        server.cluster = true;
+        server.worker = undefined;
+        const failing = makeWorker();
+        failing.send = sinon.stub().callsFake(() => {
+            setImmediate(() => failing.emit('error', new Error('channel closed')));
+            setTimeout(() => failing.emit('exit'), 50);
+        });
+        const exit = sinon.spy();
+        failing.on('exit', exit);
+        sinon.stub(cluster, 'workers').value({ 1: failing, 2: makeWorker() });
+
+        await server.cleanUp('SIGTERM');
+        sinon.assert.callOrder(exit, metricsServer.close, exitStub);
+    });
+
+    it('should force cluster workers to stop on a second signal', async () => {
+        server.cluster = true;
+        server.worker = undefined;
+        const worker = makeWorker({ exitOn: 'cloudserver:forceStop' });
+        sinon.stub(cluster, 'workers').value({ 1: worker });
+
+        const done = server.cleanUp('SIGTERM');
+        server.forceStop('SIGTERM');
+        await done;
+        assert.deepStrictEqual(worker.send.args, [['cloudserver:shutdown'], ['cloudserver:forceStop']]);
+        assert.strictEqual(exitStub.callCount, 1);
+    });
+
+    it('should stop on a first signal and force the stop on the next one', () => {
+        const cleanUp = sinon.stub(server, 'cleanUp').callsFake(() => {
+            server.shuttingDown = true;
+        });
+        const forceStop = sinon.stub(server, 'forceStop');
+
+        server.handleSignal('SIGTERM');
+        sinon.assert.calledOnceWithExactly(cleanUp, 'SIGTERM');
+        sinon.assert.notCalled(forceStop);
+        server.handleSignal('SIGINT');
+        sinon.assert.calledOnce(cleanUp);
+        sinon.assert.calledOnceWithExactly(forceStop, 'SIGINT');
+    });
+
+    it('should make cluster workers ignore signals', () => {
+        server.cluster = true;
+        server.worker = { id: 1, process: { pid: 12345 } };
+        const cleanUp = sinon.stub(server, 'cleanUp');
+        const forceStop = sinon.stub(server, 'forceStop');
+
+        server.handleSignal('SIGTERM');
+        server.handleSignal('SIGTERM');
+        sinon.assert.notCalled(cleanUp);
+        sinon.assert.notCalled(forceStop);
+    });
+
+    it('should start a shutdown when a worker is forced to stop first', async () => {
+        const apiServer = fakeServer();
+        server.servers = [apiServer];
+
+        server.forceStop('primary');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(apiServer.close.callCount, 1);
+        assert(apiServer.closeAllConnections.called);
+        assert.strictEqual(exitStub.callCount, 1);
     });
 
     it('should flush OTEL via tracing.close before process.exit(0) on cleanUp', async () => {
