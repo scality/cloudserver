@@ -14,6 +14,7 @@ const { cleanup, DummyRequestLogger, makeAuthInfo } = require('../helpers');
 const metadata = require('../metadataswitch');
 const rawCreateAndStoreObject = require('../../../lib/api/apiUtils/object/createAndStoreObject');
 const DummyRequest = require('../DummyRequest');
+const { config } = require('../../../lib/Config');
 
 const createAndStoreObject = promisify(rawCreateAndStoreObject);
 
@@ -899,6 +900,59 @@ describe('createAndStoreObject', () => {
 
             const storedObjMD = getStoredObjectData();
             assert.strictEqual(storedObjMD['x-amz-meta-scal-version-id'], putVersionId);
+        });
+    });
+
+    describe('conditional writes', () => {
+        function request(extra = {}) {
+            return new DummyRequest(
+                {
+                    bucketName,
+                    namespace: 'default',
+                    objectKey,
+                    headers: {},
+                    url: `/${bucketName}/${objectKey}`,
+                    ...extra,
+                },
+                Buffer.from('test data', 'utf8'),
+            );
+        }
+
+        const store = (req, isDeleteMarker = false) =>
+            createAndStoreObject(
+                bucketName,
+                testBucket,
+                objectKey,
+                null,
+                authInfo,
+                canonicalID,
+                null,
+                req,
+                isDeleteMarker,
+                null,
+                ['overhead'],
+                log,
+                's3:ObjectCreated:Put',
+            );
+
+        it('should return NotImplemented for a conditional write to an external location', async () => {
+            sinon.stub(config, 'getLocationConstraintType').returns('aws_s3');
+            sinon.spy(data, 'put');
+            const req = request();
+            req.conditionalWrite = { ifNoneMatch: '*' };
+            await assert.rejects(store(req), err => err.is.NotImplemented);
+            assert(data.put.notCalled);
+            assert.strictEqual(ds.filter(e => e !== undefined).length, 0);
+        });
+
+        it('should ignore request.conditionalWrite when creating a delete marker', async () => {
+            sinon.spy(metadata, 'putObjectMD');
+            const req = request({ parsedContentLength: 0 });
+            req.conditionalWrite = { ifMatch: 'does-not-match' };
+            await store(req, true);
+            const options = metadata.putObjectMD.lastCall.args[3];
+            assert.strictEqual(options.ifMatch, undefined);
+            assert.strictEqual(options.ifNoneMatch, undefined);
         });
     });
 });
