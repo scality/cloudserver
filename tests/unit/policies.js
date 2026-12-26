@@ -222,7 +222,7 @@ const apiMatrix = [
     {
         name: 'objectPut',
         headers: {
-            'x-amz-object-lock-legal-hold-status': 'ON',
+            'x-amz-object-lock-legal-hold': 'ON',
             'x-amz-object-lock-mode': 'GOVERNANCE',
             'x-amz-tagging': 'Key1=Value1',
             'x-amz-acl': 'private',
