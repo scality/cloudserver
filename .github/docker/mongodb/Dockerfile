@@ -1,4 +1,4 @@
-FROM mongo:8.0.40
+FROM mongo:9.0.9
 
 ENV USER=scality \
     HOME_DIR=/home/scality \
