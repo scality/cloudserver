@@ -17,6 +17,7 @@ const {
     validateCompleteMPUChecksumType,
     getCopyObjectChecksumAlgorithm,
     areChecksumsEnabled,
+    algorithms,
 } = require('../../../../../lib/api/apiUtils/integrity/validateChecksums');
 const { config } = require('../../../../../lib/Config');
 const { errors: ArsenalErrors } = require('@scality/arsenal');
@@ -1693,5 +1694,23 @@ describe('validateMethodChecksumNoChunking with checksums disabled', () => {
         config.integrityChecks = { enabled: true };
         const result = await run({ 'x-amz-checksum-crc32': 'AAAAAA==' });
         assert.strictEqual(result.message, 'BadDigest');
+    });
+});
+
+describe('crc64nvme digest once optimized', () => {
+    // On Node 24, @aws-sdk/crc64-nvme-crt < 3.1198.0 returns empty digests once
+    // V8 has optimized the code, after thousands of calls in the process:
+    // https://github.com/aws/aws-sdk-js-v3/issues/8513
+    it('should keep returning the right digest', async () => {
+        const iterations = 100000;
+        const input = Buffer.from('123456789');
+        const expected = 'rosUhgp5mIg='; // CRC-64/NVME check value
+        let wrong = 0;
+        for (let i = 0; i < iterations; i++) {
+            if ((await algorithms.crc64nvme.digest(input)) !== expected) {
+                wrong++;
+            }
+        }
+        assert.strictEqual(wrong, 0, `${wrong} of ${iterations} digests are wrong`);
     });
 });
