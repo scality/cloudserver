@@ -1,8 +1,8 @@
 const assert = require('assert');
 const http = require('http');
 const { Writable } = require('stream');
-const { SignatureV4 } = require('@aws-sdk/signature-v4');
-const { HttpRequest } = require('@aws-sdk/protocol-http');
+const { SignatureV4 } = require('@smithy/signature-v4');
+const { HttpRequest } = require('@smithy/protocol-http');
 const { Sha256 } = require('@aws-crypto/sha256-js');
 const sinon = require('sinon');
 
