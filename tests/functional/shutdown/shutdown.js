@@ -9,8 +9,8 @@ const path = require('path');
 const readline = require('readline');
 const { setTimeout: sleep } = require('timers/promises');
 const { Sha256 } = require('@aws-crypto/sha256-js');
-const { HttpRequest } = require('@aws-sdk/protocol-http');
-const { SignatureV4 } = require('@aws-sdk/signature-v4');
+const { HttpRequest } = require('@smithy/protocol-http');
+const { SignatureV4 } = require('@smithy/signature-v4');
 
 /*
  * Each test starts its own cloudserver, as it needs to stop it. It runs with
