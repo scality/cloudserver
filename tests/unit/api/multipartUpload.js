@@ -1916,10 +1916,17 @@ describe('Multipart Upload API', () => {
                         [
                             done => {
                                 const partRequest = new DummyRequest(requestObj, overWritePart);
-                                objectPutPart(authInfo, partRequest, undefined, log, err => {
-                                    assert.deepStrictEqual(err, null);
-                                    done();
-                                });
+                                const { getMPUparts } = services;
+                                // the complete must list the parts before the overwrite
+                                sinon.stub(services, 'getMPUparts').callsFake((mpuBucketName, uploadId, log, cb) =>
+                                    getMPUparts(mpuBucketName, uploadId, log, (err, res) => {
+                                        objectPutPart(authInfo, partRequest, undefined, log, err => {
+                                            assert.deepStrictEqual(err, null);
+                                            done();
+                                        });
+                                        cb(err, res);
+                                    }),
+                                );
                             },
                             done => {
                                 const completeBody =
