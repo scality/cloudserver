@@ -255,6 +255,30 @@ if you are using the AWS SDK for JavaScript, instantiate your client like this:
       region: 'us-east-1',
    });
 
+Conditional Writes
+~~~~~~~~~~~~~~~~~~
+
+PutObject and CompleteMultipartUpload honor ``If-None-Match: *`` (write only
+if the key has no current object) and ``If-Match: "<ETag>"`` (write only if
+the current object has that ETag). The condition is checked atomically by the
+metadata backend: the in-memory, file and MongoDB backends support it; on a
+backend that cannot check it atomically (bucketd), a conditional write is
+refused with ``501 NotImplemented`` instead of being applied unconditionally.
+
+The ``conditionalWrites`` section of ``config.json`` controls it:
+
+.. code:: json
+
+   "conditionalWrites": {
+      "enabled": true
+   }
+
+``enabled`` defaults to ``true``; ``false`` ignores the two headers on writes,
+as older versions did. The ``S3_CONDITIONAL_WRITES_ENABLED`` environment
+variable overrides it. During a rolling upgrade, instances that still run an
+older version ignore the headers: the guarantee holds once every instance
+behind the load balancer runs a version that supports it.
+
 Setting Your Own Access and Secret Key Pairs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -5230,3 +5230,216 @@ describe('MPU created with checksums, then disabled mid-upload', () => {
         assert.doesNotMatch(xml, /<Checksum/, 'no final-object checksum should be returned');
     });
 });
+
+describe('completeMultipartUpload with conditional headers', () => {
+    const condKey = 'conditional-mpu';
+
+    const putObjectP = body =>
+        new Promise((resolve, reject) =>
+            objectPut(
+                authInfo,
+                new DummyRequest(
+                    {
+                        bucketName,
+                        namespace,
+                        objectKey: condKey,
+                        headers: { host: `${bucketName}.s3.amazonaws.com` },
+                        url: `/${bucketName}/${condKey}`,
+                    },
+                    Buffer.from(body, 'utf8'),
+                ),
+                undefined,
+                log,
+                err => (err ? reject(err) : resolve()),
+            ),
+        );
+
+    async function openUpload() {
+        const uploadId = await mpuUtils.initiateMpuP(bucketName, namespace, condKey, log);
+        await mpuUtils.uploadPartP(bucketName, namespace, condKey, uploadId, log);
+        return uploadId;
+    }
+
+    const complete = (uploadId, extraHeaders) =>
+        mpuUtils.completeMpuP(bucketName, namespace, condKey, uploadId, log, { extraHeaders });
+
+    const getMD = () => mpuUtils.getObjectMDP(bucketName, condKey, log).catch(() => null);
+
+    const listParts = uploadId =>
+        new Promise((resolve, reject) =>
+            services.getMPUparts(`${constants.mpuBucketPrefix}${bucketName}`, uploadId, log, (err, res) =>
+                err ? reject(err) : resolve(res.Contents),
+            ),
+        );
+
+    const etagOf = body => crypto.createHash('md5').update(body).digest('hex');
+
+    // Runs action once, after the early check of the completion and before
+    // its metadata write: only the condition given to the backend can catch it.
+    function runAfterEarlyCheck(action) {
+        const realGetParts = services.getMPUparts.bind(services);
+        let done = false;
+        sinon.stub(services, 'getMPUparts').callsFake((...args) => {
+            if (done) {
+                return realGetParts(...args);
+            }
+            done = true;
+            const cb = args[args.length - 1];
+            return action().then(
+                () => process.nextTick(() => realGetParts(...args)),
+                err => process.nextTick(() => cb(err)),
+            );
+        });
+    }
+
+    // the write of the destination object by the completion of uploadId
+    const completionWrites = uploadId =>
+        metadataswitch.putObjectMD
+            .getCalls()
+            .filter(call => call.args[0] === bucketName && call.args[1] === condKey)
+            .filter(call => call.args[3] && call.args[3].replayId === uploadId);
+
+    beforeEach(async () => {
+        cleanup();
+        await mpuUtils.bucketPutP(bucketName, namespace, log);
+    });
+
+    afterEach(() => sinon.restore());
+
+    it('should return PreconditionFailed with If-None-Match for a key written after the early check', async () => {
+        const uploadId = await openUpload();
+        runAfterEarlyCheck(() => putObjectP('late writer'));
+        sinon.spy(metadataswitch, 'putObjectMD');
+        await assert.rejects(complete(uploadId, { 'if-none-match': '*' }), err => err.is.PreconditionFailed);
+        const writes = completionWrites(uploadId);
+        assert.strictEqual(writes.length, 1);
+        assert.strictEqual(writes[0].args[3].ifNoneMatch, '*');
+        assert.strictEqual(writes[0].args[3].ifMatch, undefined);
+        // the late object is kept, and so are the upload and its parts
+        const md = await getMD();
+        assert.strictEqual(md.uploadId, undefined);
+        assert.strictEqual(md['content-md5'], etagOf('late writer'));
+        assert.strictEqual((await listParts(uploadId)).length, 1);
+    });
+
+    it('should return PreconditionFailed with If-Match when the key is replaced after the early check', async () => {
+        await putObjectP('version A');
+        const uploadId = await openUpload();
+        runAfterEarlyCheck(() => putObjectP('version B'));
+        sinon.spy(metadataswitch, 'putObjectMD');
+        await assert.rejects(
+            complete(uploadId, { 'if-match': `"${etagOf('version A')}"` }),
+            err => err.is.PreconditionFailed,
+        );
+        const writes = completionWrites(uploadId);
+        assert.strictEqual(writes.length, 1);
+        assert.strictEqual(writes[0].args[3].ifMatch, etagOf('version A'));
+        assert.strictEqual(writes[0].args[3].ifNoneMatch, undefined);
+        const md = await getMD();
+        assert.strictEqual(md.uploadId, undefined);
+        assert.strictEqual(md['content-md5'], etagOf('version B'));
+        assert.strictEqual((await listParts(uploadId)).length, 1);
+    });
+
+    it('should return PreconditionFailed when a retried completion carries both headers', async () => {
+        const uploadId = await openUpload();
+        // a completion without headers stores the object, then fails before its cleanup
+        sinon.stub(services, 'batchDeleteObjectMetadata').onFirstCall().yields(errors.InternalError);
+        services.batchDeleteObjectMetadata.callThrough();
+        await assert.rejects(complete(uploadId));
+        const stored = await getMD();
+        assert.strictEqual(stored.uploadId, uploadId);
+        // the object exists, so If-None-Match: * cannot hold whatever If-Match says
+        await assert.rejects(
+            complete(uploadId, { 'if-none-match': '*', 'if-match': `"${stored['content-md5']}"` }),
+            err => err.is.PreconditionFailed,
+        );
+        assert.strictEqual((await getMD())['content-md5'], stored['content-md5']);
+    });
+
+    it('should check access before refusing an unsupported header form', async () => {
+        const uploadId = await openUpload();
+        const request = mpuUtils.createCompleteRequest(namespace, bucketName, condKey, uploadId, {
+            extraHeaders: { 'if-match': '*' },
+        });
+        const completeAs = auth =>
+            new Promise(resolve => completeMultipartUpload(auth, request, log, err => resolve(err)));
+        assert((await completeAs(authInfoOtherAcc)).is.AccessDenied);
+        assert((await completeAs(authInfo)).is.NotImplemented);
+    });
+
+    it('should complete with If-None-Match when the key is absent', async () => {
+        const uploadId = await openUpload();
+        await complete(uploadId, { 'if-none-match': '*' });
+        assert.strictEqual((await getMD()).uploadId, uploadId);
+    });
+
+    it('should return PreconditionFailed with If-None-Match when the key was written during the upload', async () => {
+        const uploadId = await openUpload();
+        await putObjectP('written while the upload was open');
+        const before = await getMD();
+        await assert.rejects(complete(uploadId, { 'if-none-match': '*' }), err => err.is.PreconditionFailed);
+        assert.strictEqual((await getMD())['content-md5'], before['content-md5']);
+    });
+
+    it('should complete with If-Match and the current ETag', async () => {
+        await putObjectP('version A');
+        const etag = (await getMD())['content-md5'];
+        const uploadId = await openUpload();
+        await complete(uploadId, { 'if-match': `"${etag}"` });
+        assert.strictEqual((await getMD()).uploadId, uploadId);
+    });
+
+    it('should return PreconditionFailed with If-Match and another ETag', async () => {
+        await putObjectP('version A');
+        const uploadId = await openUpload();
+        await assert.rejects(
+            complete(uploadId, { 'if-match': '"00000000000000000000000000000000"' }),
+            err => err.is.PreconditionFailed,
+        );
+        assert.strictEqual((await getMD()).uploadId, undefined);
+    });
+
+    it('should return NoSuchKey with If-Match on an absent key', async () => {
+        const uploadId = await openUpload();
+        await assert.rejects(
+            complete(uploadId, { 'if-match': '"00000000000000000000000000000000"' }),
+            err => err.is.NoSuchKey,
+        );
+        assert.strictEqual(await getMD(), null);
+    });
+
+    it('should keep the upload and its parts after a rejected completion', async () => {
+        const uploadId = await openUpload();
+        await putObjectP('written while the upload was open');
+        await assert.rejects(complete(uploadId, { 'if-none-match': '*' }), err => err.is.PreconditionFailed);
+        assert.strictEqual((await listParts(uploadId)).length, 1);
+        await complete(uploadId);
+        assert.strictEqual((await getMD()).uploadId, uploadId);
+    });
+
+    it('should answer a repeated completion of the same upload without evaluating the condition', async () => {
+        const uploadId = await openUpload();
+        // the first completion stores the object, then fails before its cleanup
+        sinon.stub(services, 'batchDeleteObjectMetadata').onFirstCall().yields(errors.InternalError);
+        services.batchDeleteObjectMetadata.callThrough();
+        await assert.rejects(complete(uploadId, { 'if-none-match': '*' }));
+        const stored = await getMD();
+        assert.strictEqual(stored.uploadId, uploadId);
+        sinon.spy(metadataswitch, 'putObjectMD');
+        await complete(uploadId, { 'if-none-match': '*' });
+        // the replay path answers: the destination object is not written again
+        const objectWrites = metadataswitch.putObjectMD
+            .getCalls()
+            .filter(call => call.args[0] === bucketName && call.args[1] === condKey);
+        assert.strictEqual(objectWrites.length, 0);
+        assert.strictEqual((await getMD())['content-md5'], stored['content-md5']);
+    });
+
+    it('should return NotImplemented for an upload on an external location', async () => {
+        const uploadId = await openUpload();
+        sinon.stub(config, 'getLocationConstraintType').returns('aws_s3');
+        await assert.rejects(complete(uploadId, { 'if-none-match': '*' }), err => err.is.NotImplemented);
+        assert.strictEqual(await getMD(), null);
+    });
+});
