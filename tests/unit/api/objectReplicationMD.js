@@ -110,7 +110,7 @@ function checkObjectReplicationInfo(key, expected) {
 
 // Put the object key and check the replication information.
 function putObjectAndCheckMD(key, expected, cb) {
-    return objectPut(authInfo, getObjectPutReq(key, true), undefined, log, err => {
+    objectPut(authInfo, getObjectPutReq(key, true), undefined, log, err => {
         if (err) {
             return cb(err);
         }
@@ -217,7 +217,7 @@ function putMPU(key, body, cb) {
 // Copy an object where replication does not apply.
 function copyObject(sourceObjectKey, copyObjectKey, hasContent, cb) {
     const req = getObjectPutReq(sourceObjectKey, hasContent);
-    return objectPut(authInfo, req, undefined, log, err => {
+    objectPut(authInfo, req, undefined, log, err => {
         if (err) {
             return cb(err);
         }
@@ -367,14 +367,15 @@ describe('Replication object MD without bucket replication config', () => {
                     return putObjectAndCheckMD(keyA, newReplicationMD, done);
                 }));
 
-            it("should update status to 'PENDING' and content to '['METADATA']' if putting 0 byte object", done =>
+            it("should update status to 'PENDING' and content to '['METADATA']' if putting 0 byte object", done => {
                 objectPut(authInfo, getObjectPutReq(keyA, false), undefined, log, err => {
                     if (err) {
                         return done(err);
                     }
                     checkObjectReplicationInfo(keyA, replicateMetadataOnly);
                     return done();
-                }));
+                });
+            });
 
             it('should update metadata if putting object ACL and CRR replication', done => {
                 // Set 'zenko' as a typical CRR location (i.e. no type)

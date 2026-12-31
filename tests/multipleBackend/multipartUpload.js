@@ -579,7 +579,7 @@ describe('Multipart Upload API with AWS Backend', function mpuTestSuite() {
 
     it('should complete MPU on AWS with same key as object put to file', done => {
         const objectKey = `key-${Date.now()}`;
-        return putObject(fileLocation, objectKey, () => {
+        putObject(fileLocation, objectKey, () => {
             mpuSetup(awsLocation, objectKey, uploadId => {
                 const compParams = getCompleteParams(objectKey, uploadId);
                 completeMultipartUpload(authInfo, compParams, log, (err, result) => {

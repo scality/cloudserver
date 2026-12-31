@@ -14,6 +14,8 @@ const {
 
 const { versioning } = require('@scality/arsenal');
 const BucketUtility = require('../aws-node-sdk/lib/utility/bucket-util');
+const { initMetadata } = require('../aws-node-sdk/test/utils/init');
+const metadata = require('../../../lib/metadata/wrapper');
 
 const { BackbeatRoutesClient, GetMetadataCommand, PutMetadataCommand } = require('@scality/cloudserverclient');
 
@@ -74,9 +76,20 @@ function writeVersion(key, versionId, dataStoreName, bucket = TEST_BUCKET) {
     );
 }
 
-async function currentVersion(key) {
-    const res = await s3.send(new GetObjectCommand({ Bucket: TEST_BUCKET, Key: key }));
+async function currentVersion(key, bucket = TEST_BUCKET) {
+    const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     return res.VersionId;
+}
+
+// the bootstrap of a pull replication restores the documents straight into mongodb: no API writes a
+// master whose data is still on the source site
+function moveNullVersion(bucket, key, dataStoreName) {
+    return metadata.client
+        .getCollection(bucket)
+        .updateMany(
+            { 'value.key': key, '$or': [{ 'value.isNull': true }, { 'value.versionId': { $exists: false } }] },
+            { $set: { 'value.dataStoreName': dataStoreName } },
+        );
 }
 
 const describeIfCleanRead = process.env.S3METADATA === 'mongodb' ? describe : describe.skip;
@@ -85,6 +98,7 @@ describeIfCleanRead('clean read: localizing a replicated version', function test
     this.timeout(120000);
 
     before(async () => {
+        await initMetadata();
         const creds = await s3.config.credentials();
         backbeatClient = new BackbeatRoutesClient({
             endpoint: `http://${process.env.IP || '127.0.0.1'}:8000`,
@@ -192,5 +206,62 @@ describeIfCleanRead('clean read: localizing a replicated version', function test
         await writeVersion(key, replicatedVersionId, LOCAL_LOCATION, bucket);
         await bucketUtil.empty(bucket);
         await bucketUtil.deleteOne(bucket);
+    });
+
+    describe('null version from before versioning was enabled', () => {
+        const key = 'clean-read-null-version';
+        let bucket;
+
+        const getNullMetadata = async () => {
+            const res = await backbeatClient.send(
+                new GetMetadataCommand({ Bucket: bucket, Key: key, VersionId: 'null' }),
+            );
+            return JSON.parse(res.Body);
+        };
+
+        beforeEach(async () => {
+            bucket = `${TEST_BUCKET}-null-${uuidv4().split('-')[0]}`;
+            await s3.send(new CreateBucketCommand({ Bucket: bucket }));
+            await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: REPLICATED_BODY }));
+            await s3.send(
+                new PutBucketVersioningCommand({
+                    Bucket: bucket,
+                    VersioningConfiguration: { Status: 'Enabled' },
+                }),
+            );
+        });
+
+        afterEach(async () => {
+            await moveNullVersion(bucket, key, LOCAL_LOCATION);
+            await bucketUtil.empty(bucket);
+            await bucketUtil.deleteOne(bucket);
+        });
+
+        it('should let the data mover localize it', async () => {
+            await moveNullVersion(bucket, key, SOURCE_LOCATION);
+            await assert.rejects(currentVersion(key, bucket), { name: 'NoSuchKey' });
+
+            const md = await getNullMetadata();
+            assert.strictEqual(md.dataStoreName, SOURCE_LOCATION);
+
+            await backbeatClient.send(
+                new PutMetadataCommand({
+                    Bucket: bucket,
+                    Key: key,
+                    VersionId: 'null',
+                    Body: JSON.stringify({ ...md, dataStoreName: LOCAL_LOCATION }),
+                }),
+            );
+            assert.strictEqual(await currentVersion(key, bucket), 'null');
+        });
+
+        it('should let the data mover read it behind a newer version', async () => {
+            const newer = await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: LOCALIZED_BODY }));
+            await moveNullVersion(bucket, key, SOURCE_LOCATION);
+            assert.strictEqual(await currentVersion(key, bucket), newer.VersionId);
+
+            const md = await getNullMetadata();
+            assert.strictEqual(md.dataStoreName, SOURCE_LOCATION);
+        });
     });
 });
